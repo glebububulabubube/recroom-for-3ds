@@ -298,6 +298,19 @@ static u32  pbSplatsCol[PB_MAX_SPLATS];
 static int  pbSplatCount = 0;
 static float pbFireCd = 0.0f;   // fire cooldown
 
+// paintball: red team bullets flying toward the player (drawn as small quads)
+#define PB_MAX_BULLETS 24
+typedef struct {
+    Vec3 pos;       // current position of the bullet
+    Vec3 dir;       // normalized travel direction
+    float life;     // time left in seconds
+} PBBullet;
+static PBBullet pbBullets[PB_MAX_BULLETS];
+static int pbBulletCount = 0;
+static float pbHitFlash = 0.0f;   // red flash timer when the player is hit
+static int pbPlayerHits = 0;      // red team score
+static int pbBotHits = 0;         // blue team score
+
 // a walkable, talkable Rec Room character built from cubes
 typedef struct {
     Vec3 pos;       // feet position
@@ -309,6 +322,7 @@ typedef struct {
     int  map;       // which place this bot lives in
     const char* lines[3]; // things it says when talked to
     int  li;        // line cursor
+    float fireCd;   // paintball: time until this bot can shoot again
 } Bot;
 
 #define MAX_BOTS 14
@@ -327,7 +341,6 @@ static bool watchOpen = false;     // games menu: "watch" shown on D-Pad up
 #define WATCH_COUNT 1              // games in the watch menu
 static int watchSel = 0;           // highlighted game
 #define PB_MAP 7                   // paintball arena map id
-static int watchLock = 0;          // frames to ignore D-Pad up after closing the watch
 
 // forward: paintball is defined later in this file
 static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom);
@@ -353,7 +366,7 @@ static const u32 SKIN_COLORS[CUST_COLORS] = {
     0xFFE0C7FF, 0xFFD9B3FF, 0xF1C27DFF, 0xC68642FF, 0x8D5524FF, 0x5C3317FF,
 };
 static const u32 SHIRT_COLORS[CUST_COLORS] = {
-    0xBA7534FF, 0x2E86C1FF, 0x3FA946FF, 0xC93A37FF, 0x7E57C2FF, 0xFFFFFFFF,
+    0xFFFFFFFF, 0xD0D0D0FF, 0x8A8A8AFF, 0x3A3A3AFF, 0x7A6A4AFF, 0x4A5A6AFF,
 };
 static const u32 HAIR_COLORS[CUST_COLORS] = {
     0x2A1A0AFF, 0x4A2C17FF, 0x8A4B24FF, 0xB96A2EFF, 0xE8C382FF, 0x8E9BB8FF,
@@ -778,7 +791,7 @@ static void addHandFaces(const Box* h, int handPart, float roll, float squeeze)
 {
     const HM_Part* part = &HM_PARTS[handPart];
     const float S = 0.45f;
-    u32 col = C2D_Color32((u8)(part->r*255.0f), (u8)(part->g*255.0f), (u8)(part->b*255.0f), 0xFF);
+    u32 col = SKIN_COLORS[custIdx[0]]; // gloves take the chosen skin colour
 
     float cY = gRYaw, sY = gSYaw;
     float cP = cosf(cam.pitch), sP = sinf(cam.pitch);
@@ -997,6 +1010,17 @@ static void buildWorldFaces(void)
             };
             addFace(q, pbSplatsCol[si], 1.0f);
         }
+        // red team bullets: small red balls flying through the arena
+        int bl;
+        for(bl = 0; bl < pbBulletCount; bl++){
+            Vec3 p = pbBullets[bl].pos;
+            float r = 0.09f;
+            Vec3 q[4] = {
+                { p.x-r, p.y-r, p.z }, { p.x+r, p.y-r, p.z },
+                { p.x+r, p.y+r, p.z }, { p.x-r, p.y+r, p.z }
+            };
+            addFace(q, 0xF24A4AFF, 1.0f);
+        }
     }
 
     // hands
@@ -1178,6 +1202,31 @@ static void updateBots(float dt)
         }
         // keep bot on the floor
         b->pos.y = 0.0f;
+
+        // paintball: red team fires at the player when in range
+        if(pbActive && b->map == PB_MAP){
+            if(b->fireCd > 0.0f) b->fireCd -= dt;
+            float bx = cam.pos.x - b->pos.x;
+            float bz = cam.pos.z - b->pos.z;
+            float bd = sqrtf(bx*bx + bz*bz);
+            if(b->fireCd <= 0.0f && bd < 26.0f){
+                b->fireCd = 1.6f + (float)(i * 0.3f);   // staggered shots
+                // muzzle: top of the gun the bot holds
+                float mz2 = 0.271f * 1.5f * 0.8f;       // scaled muzzle offset
+                Vec3 mv = { b->pos.x, b->pos.y + 1.02f, b->pos.z + mz2 };
+                Vec3 d2 = { cam.pos.x - mv.x, (cam.pos.y - 0.6f) - mv.y, cam.pos.z - mv.z };
+                float dl = sqrtf(d2.x*d2.x + d2.y*d2.y + d2.z*d2.z);
+                if(dl > 0.01f){
+                    d2.x /= dl; d2.y /= dl; d2.z /= dl;
+                    if(pbBulletCount < PB_MAX_BULLETS){
+                        pbBullets[pbBulletCount].pos = mv;
+                        pbBullets[pbBulletCount].dir = d2;
+                        pbBullets[pbBulletCount].life = dl / 14.0f + 0.2f;
+                        pbBulletCount++;
+                    }
+                }
+            }
+        }
     }
     if(botMsgTimer > 0.0f) botMsgTimer -= dt;
 }
@@ -1211,12 +1260,8 @@ static void drawBot(const Bot* b)
     int pn;
     for(pn = 0; pn < PM_PART_COUNT; pn++){
         const PM_Part* part = &PM_PARTS[pn];
-        u32 col;
-        // custom colors: 0=hair, 1=shirt, 2=face, 3=skin (see player_model.h)
-        if(pn == 0)      col = HAIR_COLORS[custIdx[2]];
-        else if(pn == 1) col = SHIRT_COLORS[custIdx[1]];
-        else if(pn == 3) col = SKIN_COLORS[custIdx[0]];
-        else             col = C2D_Color32((u8)(part->r*255.0f), (u8)(part->g*255.0f), (u8)(part->b*255.0f), 0xFF);
+        // bots always wear the model's own outfit (ignores avatar customize)
+        u32 col = C2D_Color32((u8)(part->r*255.0f), (u8)(part->g*255.0f), (u8)(part->b*255.0f), 0xFF);
         int i;
         for(i = 0; i < part->faceCount * 9; i += 9){
             Vec3 v[3];
@@ -1239,6 +1284,32 @@ static void drawBot(const Bot* b)
     addFaceFeature(-0.045f, 1.55f, 0.030f, 0.035f, fz, b, ca, sa); // left eye
     addFaceFeature( 0.045f, 1.55f, 0.030f, 0.035f, fz, b, ca, sa); // right eye
     addFaceFeature( 0.000f, 1.46f, 0.030f, 0.008f, fz, b, ca, sa); // smile
+
+    // paintball bots carry the paint gun, held out in front of the body
+    if(b->map == PB_MAP){
+        const float GS = 1.5f;
+        const float gx = 0.28f, gy = 1.02f;   // right-hand hold
+        int pi;
+        for(pi = 0; pi < PB_PART_COUNT; pi++){
+            const PB_Part* pp = &PB_PARTS[pi];
+            u32 pcol = C2D_Color32((u8)(pp->r*255.0f), (u8)(pp->g*255.0f), (u8)(pp->b*255.0f), 0xFF);
+            int q;
+            for(q = 0; q < pp->faceCount * 9; q += 9){
+                Vec3 v[3];
+                int vi;
+                for(vi = 0; vi < 3; vi++){
+                    float lx = pp->data[q + vi*3 + 0] * GS;
+                    float ly = pp->data[q + vi*3 + 1] * GS;
+                    float lz = pp->data[q + vi*3 + 2] * GS;
+                    // gun local +Z = muzzle; same forward mapping as the body
+                    v[vi].x = lx*ca - lz*sa + b->pos.x + gx*ca;
+                    v[vi].y = ly + b->pos.y + gy;
+                    v[vi].z = lx*sa + lz*ca + b->pos.z + gx*sa;
+                }
+                addTriFaceCull(v, pcol, true, false);
+            }
+        }
+    }
 }
 
 // goblin actor on the theater stage: stands at (x,baseY,z), faces +Z
@@ -1684,6 +1755,14 @@ static void updatePlayer(float dt)
                     return;
                 }
             }
+            // GAMES button: raises the watch menu (bottom screen, left); not in paintball
+            if(!pbActive){
+                float gdx = touch.px - 60.0f, gdy = touch.py - 130.0f;
+                if(gdx*gdx + gdy*gdy < 30.0f*30.0f){
+                    watchOpen = !watchOpen;
+                    return;
+                }
+            }
             // PEN button: toggle the Maker Pen (bottom screen, center-right)
             float tdx = touch.px - 200.0f, tdy = touch.py - 198.0f;
             if(tdx*tdx + tdy*tdy < 32.0f*32.0f){
@@ -1738,8 +1817,47 @@ static void updatePlayer(float dt)
             if(pbSplatCount < PB_MAX_SPLATS){
                 pbSplats[pbSplatCount] = hit;
                 pbSplatsCol[pbSplatCount] = 0x2E7DE8FF; // blue paint
-                if(hitBot >= 0) pbSplatsCol[pbSplatCount] = 0xF24A4AFF; // hit marker
+                if(hitBot >= 0){
+                    pbSplatsCol[pbSplatCount] = 0xF24A4AFF; // hit marker
+                    pbBotHits++;
+                }
                 pbSplatCount++;
+            }
+        }
+
+        // red team bullets: move, then check a hit on the player
+        if(pbBulletCount > 0){
+            pbHitFlash -= dt;
+            if(pbHitFlash < 0.0f) pbHitFlash = 0.0f;
+            int bi = 0;
+            while(bi < pbBulletCount){
+                PBBullet* bl = &pbBullets[bi];
+                bl->life -= dt;
+                bl->pos.x += bl->dir.x * 14.0f * dt;
+                bl->pos.y += bl->dir.y * 14.0f * dt;
+                bl->pos.z += bl->dir.z * 14.0f * dt;
+                bool dead = bl->life <= 0.0f;
+                if(bl->pos.y <= mapFloorY() + 0.02f) dead = true;
+                // hit the player capsule (eye ~1.3 above feet, radius 0.4)
+                float hx = cam.pos.x - bl->pos.x;
+                float hy = cam.pos.y - 1.3f + 0.65f - bl->pos.y;
+                float hz = cam.pos.z - bl->pos.z;
+                if(!dead && hx*hx + hy*hy + hz*hz < 0.45f*0.45f){
+                    dead = true;
+                    pbHitFlash = 0.4f;
+                    pbPlayerHits++;
+                    if(pbSplatCount < PB_MAX_SPLATS){
+                        pbSplats[pbSplatCount] = cam.pos;
+                        pbSplatsCol[pbSplatCount] = 0xF24A4AFF;
+                        pbSplatCount++;
+                    }
+                }
+                if(dead){
+                    pbBullets[bi] = pbBullets[pbBulletCount-1];
+                    pbBulletCount--;
+                } else {
+                    bi++;
+                }
             }
         }
     }
@@ -1969,6 +2087,12 @@ static void drawGameHud(C3D_RenderTarget* bottom)
     drawText("X: look up   B: look down", 160.0f, 80.0f, 0.8f, clrWhite, true);
     drawText("Y: look left A: look right", 160.0f, 99.0f, 0.8f, clrWhite, true);
     drawText("L+R: grab   SELECT: talk", 160.0f, 125.0f, 1.0f, clrWhite, true);
+    // GAMES button: tap to raise the watch menu (bottom screen, left);
+    // hidden while paintballing (there the HUD uses its own buttons)
+    if(!pbActive){
+        C2D_DrawCircleSolid(60.0f, 130.0f, 0.5f, 30.0f, clrWhite);
+        drawText("GAMES", 60.0f, 122.0f, 0.7f, clrOrange, true);
+    }
     drawText(penHeld ? "R + STICK: draw" : "PEN: draw in air", 160.0f, 142.0f, 0.7f, clrWhite, true);
     // PEN button (toggle) and JUMP button on the bottom screen
     C2D_DrawCircleSolid(200.0f, 198.0f, 0.5f, 32.0f, penHeld ? clrOrange : clrWhite);
@@ -2046,12 +2170,10 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
             if(kDown & KEY_DOWN) watchSel = (watchSel + 1) % WATCH_COUNT;
             if(kDown & KEY_UP)   watchSel = (watchSel + WATCH_COUNT - 1) % WATCH_COUNT;
             if(kDown & KEY_A){
-                if(watchSel == 0) { watchOpen = false; watchLock = 10; startPaintball(top, bottom); }
+                if(watchSel == 0) { watchOpen = false; startPaintball(top, bottom); }
             }
-            if(kDown & KEY_START){ watchOpen = false; watchLock = 10; }
+            if(kDown & KEY_START){ watchOpen = false; }
         } else {
-            if(watchLock > 0) watchLock--;
-            if((kDown & KEY_UP) && watchLock == 0) watchOpen = true;   // raise the watch
             if(kDown & KEY_START) break;
             if(kDown & KEY_SELECT) tryTalk();
         }
@@ -2118,7 +2240,11 @@ static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
     (void)top; (void)bottom;
     pbActive = true;
     pbSplatCount = 0;
+    pbBulletCount = 0;
+    pbHitFlash = 0.0f;
     pbFireCd = 0.0f;
+    pbPlayerHits = 0;
+    pbBotHits = 0;
     penHeld = false;    // no pen while paintballing
     currentMap = PB_MAP;
     // player spawn (green point on the plan)
@@ -2163,7 +2289,13 @@ static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
         // paintball HUD: ammo feel + instructions (top screen corners)
         C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 400.0f, 20.0f, C2D_Color32(0x00,0x00,0x00,0x80));
         drawText("PAINTBALL  [R] FIRE  [START] EXIT", 200.0f, 4.0f, 0.6f, clrWhite, true);
-        drawText("BLUE 0 - 0 RED", 200.0f, 226.0f, 0.8f, clrWhite, true);
+        {
+            char sc[32];
+            snprintf(sc, sizeof(sc), "BLUE %d - %d RED", pbBotHits, pbPlayerHits);
+            drawText(sc, 200.0f, 226.0f, 0.8f, clrWhite, true);
+        }
+        if(pbHitFlash > 0.0f)
+            C2D_DrawRectSolid(0.0f, 0.0f, 0.6f, 400.0f, 240.0f, C2D_Color32(0xF2,0x4A,0x4A,0x30));
         drawGameHud(bottom);
         C3D_FrameEnd(0);
     }
