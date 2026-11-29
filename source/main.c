@@ -1034,8 +1034,8 @@ static void buildWorldFaces(void)
     // air-drawn stroke lives in the world; draw it every frame
     addStrokeFaces();
 
-    // bots live in the Rec Center and the Dudes Zone
-    if(currentMap == 1 || currentMap == 3)
+    // bots live in the Rec Center, the Dudes Zone and the paintball arena
+    if(currentMap == 1 || currentMap == 3 || currentMap == PB_MAP)
         buildBotFaces(); // avatar triangles join the depth-sorted queue
 
     qsort(faces, faceCount, sizeof(Face), cmpFaces);
@@ -1489,10 +1489,16 @@ static float mapEyeY(void)
 static void collidePlayer(void)
 {
     const float R = 0.35f;
-    // paintball arena: cover walls as hard colliders (reuse the Prop list)
+    // paintball arena: cover walls + perimeter as hard colliders (Prop list)
     if(currentMap == PB_MAP){
         static const Prop PB_COVERS[] = {
             // x, z, w, d, h, y, col, solid
+            // perimeter walls (match addSolidProp in addPaintballArena)
+            { 0.0f, -20.4f, 40.4f, 0.8f, 2.0f, 0.0f, 0x8A8A8AFF, true },
+            { 0.0f,  20.4f, 40.4f, 0.8f, 2.0f, 0.0f, 0x8A8A8AFF, true },
+            { -20.4f, 0.0f, 0.8f, 40.4f, 2.0f, 0.0f, 0x8A8A8AFF, true },
+            {  20.4f, 0.0f, 0.8f, 40.4f, 2.0f, 0.0f, 0x8A8A8AFF, true },
+            // cover walls
             { -8.0f, -4.0f, 6.0f, 0.6f, 1.6f, 0.0f, 0x6B4A2BFF, true },
             {  8.0f, -4.0f, 6.0f, 0.6f, 1.6f, 0.0f, 0x6B4A2BFF, true },
             {  0.0f,  2.0f, 0.6f, 8.0f, 1.6f, 0.0f, 0x6B4A2BFF, true },
@@ -2135,7 +2141,7 @@ static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
     }
     // join sound: play the embedded recroomjoinroom sample once on the game channel
     playJoinSound();
-    // run the paintball loop until the player leaves (START or SELECT)
+// run the paintball loop until the player leaves (START or SELECT)
     while(aptMainLoop()){
         hidScanInput();
         u32 kDown = hidKeysDown();
