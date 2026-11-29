@@ -304,6 +304,7 @@ typedef struct {
     Vec3 pos;       // current position of the bullet
     Vec3 dir;       // normalized travel direction
     float life;     // time left in seconds
+    bool isPlayer;  // blue (player) vs red (bot) bullet
 } PBBullet;
 static PBBullet pbBullets[PB_MAX_BULLETS];
 static int pbBulletCount = 0;
@@ -363,13 +364,13 @@ static int custIdx[CUST_SLOTS] = {0, 0, 0};   // color index per slot
 // C2D_Color32() is a macro, not a compile-time constant, so static arrays
 // cannot use it.
 static const u32 SKIN_COLORS[CUST_COLORS] = {
-    0xFFE0C7FF, 0xFFD9B3FF, 0xF1C27DFF, 0xC68642FF, 0x8D5524FF, 0x5C3317FF,
+    0xFFE8D1FF, 0xF1C27DFF, 0xE2B77DFF, 0xC68642FF, 0x9E6B2EFF, 0x6E4321FF,
 };
 static const u32 SHIRT_COLORS[CUST_COLORS] = {
     0xFFFFFFFF, 0xD0D0D0FF, 0x8A8A8AFF, 0x3A3A3AFF, 0x7A6A4AFF, 0x4A5A6AFF,
 };
 static const u32 HAIR_COLORS[CUST_COLORS] = {
-    0x2A1A0AFF, 0x4A2C17FF, 0x8A4B24FF, 0xB96A2EFF, 0xE8C382FF, 0x8E9BB8FF,
+    0x1F1208FF, 0x3A2413FF, 0x5C3A1EFF, 0x8A5A30FF, 0xB97F45FF, 0xE0B184FF,
 };
 #define CUSTOM_FILE "sdmc:/recroom3ds_custom.txt"
 
@@ -1010,7 +1011,7 @@ static void buildWorldFaces(void)
             };
             addFace(q, pbSplatsCol[si], 1.0f);
         }
-        // red team bullets: small red balls flying through the arena
+        // paintball bullets: blue (player) / red (bot) balls flying through the arena
         int bl;
         for(bl = 0; bl < pbBulletCount; bl++){
             Vec3 p = pbBullets[bl].pos;
@@ -1019,7 +1020,7 @@ static void buildWorldFaces(void)
                 { p.x-r, p.y-r, p.z }, { p.x+r, p.y-r, p.z },
                 { p.x+r, p.y+r, p.z }, { p.x-r, p.y+r, p.z }
             };
-            addFace(q, 0xF24A4AFF, 1.0f);
+            addFace(q, pbBullets[bl].isPlayer ? 0x2E7DE8FF : 0xF24A4AFF, 1.0f);
         }
     }
 
@@ -1222,6 +1223,7 @@ static void updateBots(float dt)
                         pbBullets[pbBulletCount].pos = mv;
                         pbBullets[pbBulletCount].dir = d2;
                         pbBullets[pbBulletCount].life = dl / 14.0f + 0.2f;
+                        pbBullets[pbBulletCount].isPlayer = false; // red
                         pbBulletCount++;
                     }
                 }
@@ -1585,10 +1587,27 @@ static void collidePlayer(void)
             float cz = fminf(fmaxf(cam.pos.z, minZ), maxZ);
             float dx = cam.pos.x - cx, dz = cam.pos.z - cz;
             float d2 = dx*dx + dz*dz;
-            if(d2 >= R*R || d2 == 0.0f) continue;
+            if(d2 >= R*R) continue;
             float d = sqrtf(d2);
-            cam.pos.x = cx + dx * (R/d);
-            cam.pos.z = cz + dz * (R/d);
+            if(d > 1e-4f){
+                cam.pos.x = cx + dx * (R/d);
+                cam.pos.z = cz + dz * (R/d);
+            } else {
+                // centre inside the prop: push along the shallowest axis
+                float px = fminf(cam.pos.x - minX, maxX - cam.pos.x);
+                float pz = fminf(cam.pos.z - minZ, maxZ - cam.pos.z);
+                if(px < pz){
+                    if(cam.pos.x - minX < maxX - cam.pos.x)
+                        cam.pos.x = minX - R;
+                    else
+                        cam.pos.x = maxX + R;
+                } else {
+                    if(cam.pos.z - minZ < maxZ - cam.pos.z)
+                        cam.pos.z = minZ - R;
+                    else
+                        cam.pos.z = maxZ + R;
+                }
+            }
         }
         return;   // arena has its own colliders only
     }
@@ -1607,12 +1626,30 @@ static void collidePlayer(void)
         float cz = fminf(fmaxf(cam.pos.z, b->minZ), b->maxZ);
         float dx = cam.pos.x - cx, dz = cam.pos.z - cz;
         float d2 = dx*dx + dz*dz;
-        if(d2 >= R*R || d2 == 0.0f)
+        if(d2 >= R*R)
             continue;
-        // resolve: push out along the shortest axis
+        // resolve: push out along the shortest axis (also handle standing
+        // exactly on the box edge, where the closest point equals cam.pos)
         float d = sqrtf(d2);
-        cam.pos.x = cx + dx * (R/d);
-        cam.pos.z = cz + dz * (R/d);
+        if(d > 1e-4f){
+            cam.pos.x = cx + dx * (R/d);
+            cam.pos.z = cz + dz * (R/d);
+        } else {
+            // centre inside the box: push along the shallowest penetration
+            float px = fminf(cam.pos.x - b->minX, b->maxX - cam.pos.x);
+            float pz = fminf(cam.pos.z - b->minZ, b->maxZ - cam.pos.z);
+            if(px < pz){
+                if(cam.pos.x - b->minX < b->maxX - cam.pos.x)
+                    cam.pos.x = b->minX - R;
+                else
+                    cam.pos.x = b->maxX + R;
+            } else {
+                if(cam.pos.z - b->minZ < b->maxZ - cam.pos.z)
+                    cam.pos.z = b->minZ - R;
+                else
+                    cam.pos.z = b->maxZ + R;
+            }
+        }
     }
 
     // procedural places: solid props (benches, fountain, crates) + tree trunks
@@ -1633,11 +1670,27 @@ static void collidePlayer(void)
             float cz = fminf(fmaxf(cam.pos.z, minZ), maxZ);
             float dx = cam.pos.x - cx, dz = cam.pos.z - cz;
             float d2 = dx*dx + dz*dz;
-            if(d2 >= R*R || d2 == 0.0f)
+            if(d2 >= R*R)
                 continue;
             float d = sqrtf(d2);
-            cam.pos.x = cx + dx * (R/d);
-            cam.pos.z = cz + dz * (R/d);
+            if(d > 1e-4f){
+                cam.pos.x = cx + dx * (R/d);
+                cam.pos.z = cz + dz * (R/d);
+            } else {
+                float px = fminf(cam.pos.x - minX, maxX - cam.pos.x);
+                float pz = fminf(cam.pos.z - minZ, maxZ - cam.pos.z);
+                if(px < pz){
+                    if(cam.pos.x - minX < maxX - cam.pos.x)
+                        cam.pos.x = minX - R;
+                    else
+                        cam.pos.x = maxX + R;
+                } else {
+                    if(cam.pos.z - minZ < maxZ - cam.pos.z)
+                        cam.pos.z = minZ - R;
+                    else
+                        cam.pos.z = maxZ + R;
+                }
+            }
         }
         for(i = 0; i < treeCollCount; i++){
             const Prop* p = &treeColliders[i];
@@ -1649,11 +1702,27 @@ static void collidePlayer(void)
             float cz = fminf(fmaxf(cam.pos.z, minZ), maxZ);
             float dx = cam.pos.x - cx, dz = cam.pos.z - cz;
             float d2 = dx*dx + dz*dz;
-            if(d2 >= R*R || d2 == 0.0f)
+            if(d2 >= R*R)
                 continue;
             float d = sqrtf(d2);
-            cam.pos.x = cx + dx * (R/d);
-            cam.pos.z = cz + dz * (R/d);
+            if(d > 1e-4f){
+                cam.pos.x = cx + dx * (R/d);
+                cam.pos.z = cz + dz * (R/d);
+            } else {
+                float px = fminf(cam.pos.x - minX, maxX - cam.pos.x);
+                float pz = fminf(cam.pos.z - minZ, maxZ - cam.pos.z);
+                if(px < pz){
+                    if(cam.pos.x - minX < maxX - cam.pos.x)
+                        cam.pos.x = minX - R;
+                    else
+                        cam.pos.x = maxX + R;
+                } else {
+                    if(cam.pos.z - minZ < maxZ - cam.pos.z)
+                        cam.pos.z = minZ - R;
+                    else
+                        cam.pos.z = maxZ + R;
+                }
+            }
         }
     }
 }
@@ -1781,47 +1850,23 @@ static void updatePlayer(float dt)
         }
     }
 
-    // paintball: fire with R, leave a paint splat where the shot hits
+    // paintball: fire visible blue bullets with R
     if(pbActive){
         pbFireCd -= dt;
         if(pbFireCd < 0.0f) pbFireCd = 0.0f;
         if((held & KEY_R) && pbFireCd <= 0.0f){
             pbFireCd = 0.35f;   // ~3 shots/sec
-            // shot travels along the view from the gun muzzle
+            // bullet starts at the gun muzzle and flies along the view
             float cY = gRYaw, sY = gSYaw;
             float cP = gRPitch, sP = gSPitch;
             Vec3 F = { sY*cP, sP, cY*cP };
-            Vec3 start = handR.world;
-            float t = 0.0f;
-            Vec3 hit = start;
-            // march forward up to ~30 m, stick paint on first obstacle/bot
-            int hitBot = -1;
-            for(t = 0.0f; t < 30.0f; t += 0.3f){
-                hit.x = start.x + F.x*t;
-                hit.y = start.y + F.y*t;
-                hit.z = start.z + F.z*t;
-                if(hit.y <= mapFloorY() + 0.05f) break;          // ground
-                int bi;
-                for(bi = 0; bi < MAX_BOTS; bi++){
-                    Bot* b = &bots[bi];
-                    if(b->map != currentMap) continue;
-                    if(fabsf(hit.x - b->pos.x) < 0.5f && fabsf(hit.z - b->pos.z) < 0.5f &&
-                       hit.y > b->pos.y && hit.y < b->pos.y + 1.7f){
-                        hitBot = bi;
-                        break;
-                    }
-                }
-                if(hitBot >= 0) break;
-            }
-            // record the splat on the world (ground or bot)
-            if(pbSplatCount < PB_MAX_SPLATS){
-                pbSplats[pbSplatCount] = hit;
-                pbSplatsCol[pbSplatCount] = 0x2E7DE8FF; // blue paint
-                if(hitBot >= 0){
-                    pbSplatsCol[pbSplatCount] = 0xF24A4AFF; // hit marker
-                    pbBotHits++;
-                }
-                pbSplatCount++;
+            if(pbBulletCount < PB_MAX_BULLETS){
+                PBBullet* bl = &pbBullets[pbBulletCount];
+                bl->pos = handR.world;
+                bl->dir = F;
+                bl->life = 2.5f;       // despawn after ~30 m
+                bl->isPlayer = true;   // blue
+                pbBulletCount++;
             }
         }
 
@@ -1837,18 +1882,52 @@ static void updatePlayer(float dt)
                 bl->pos.y += bl->dir.y * 14.0f * dt;
                 bl->pos.z += bl->dir.z * 14.0f * dt;
                 bool dead = bl->life <= 0.0f;
-                if(bl->pos.y <= mapFloorY() + 0.02f) dead = true;
-                // hit the player capsule (eye ~1.3 above feet, radius 0.4)
-                float hx = cam.pos.x - bl->pos.x;
-                float hy = cam.pos.y - 1.3f + 0.65f - bl->pos.y;
-                float hz = cam.pos.z - bl->pos.z;
-                if(!dead && hx*hx + hy*hy + hz*hz < 0.45f*0.45f){
-                    dead = true;
-                    pbHitFlash = 0.4f;
-                    pbPlayerHits++;
+                if(bl->pos.y <= mapFloorY() + 0.02f){ dead = true; }
+                // player bullet: hit a red bot (same hitbox as the player's ray)
+                if(!dead && bl->isPlayer){
+                    int bi2;
+                    for(bi2 = 0; bi2 < MAX_BOTS; bi2++){
+                        Bot* b = &bots[bi2];
+                        if(b->map != currentMap) continue;
+                        if(fabsf(bl->pos.x - b->pos.x) < 0.5f &&
+                           fabsf(bl->pos.z - b->pos.z) < 0.5f &&
+                           bl->pos.y > b->pos.y && bl->pos.y < b->pos.y + 1.7f){
+                            dead = true;
+                            pbBotHits++;
+                            if(pbSplatCount < PB_MAX_SPLATS){
+                                pbSplats[pbSplatCount] = bl->pos;
+                                pbSplatsCol[pbSplatCount] = 0xF24A4AFF; // marker
+                                pbSplatCount++;
+                            }
+                            break;
+                        }
+                    }
+                }
+                // red bullet: hit the player capsule (eye ~1.3 above feet, r 0.45)
+                if(!dead && !bl->isPlayer){
+                    float hx = cam.pos.x - bl->pos.x;
+                    float hy = cam.pos.y - 1.3f + 0.65f - bl->pos.y;
+                    float hz = cam.pos.z - bl->pos.z;
+                    if(hx*hx + hy*hy + hz*hz < 0.45f*0.45f){
+                        dead = true;
+                        pbHitFlash = 0.4f;
+                        pbPlayerHits++;
+                        if(pbSplatCount < PB_MAX_SPLATS){
+                            pbSplats[pbSplatCount] = cam.pos;
+                            pbSplatsCol[pbSplatCount] = 0xF24A4AFF;
+                            pbSplatCount++;
+                        }
+                    }
+                }
+                // a bullet that reached the floor leaves a paint splat
+                if(dead && !bl->isPlayer){
+                    // (red bullets already score; player floor hits leave blue)
+                }
+                // player bullet hitting the ground: blue paint splat
+                if(dead && bl->isPlayer && bl->pos.y <= mapFloorY() + 0.05f){
                     if(pbSplatCount < PB_MAX_SPLATS){
-                        pbSplats[pbSplatCount] = cam.pos;
-                        pbSplatsCol[pbSplatCount] = 0xF24A4AFF;
+                        pbSplats[pbSplatCount] = bl->pos;
+                        pbSplatsCol[pbSplatCount] = 0x2E7DE8FF; // blue paint
                         pbSplatCount++;
                     }
                 }
