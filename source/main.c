@@ -326,6 +326,8 @@ static bool customizeOpen = false; // avatar customize menu (mirror in the dorm)
 static bool watchOpen = false;     // games menu: "watch" shown on D-Pad up
 #define WATCH_COUNT 1              // games in the watch menu
 static int watchSel = 0;           // highlighted game
+#define PB_MAP 7                   // paintball arena map id
+static int watchLock = 0;          // frames to ignore D-Pad up after closing the watch
 
 // forward: paintball is defined later in this file
 static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom);
@@ -2038,11 +2040,12 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
             if(kDown & KEY_DOWN) watchSel = (watchSel + 1) % WATCH_COUNT;
             if(kDown & KEY_UP)   watchSel = (watchSel + WATCH_COUNT - 1) % WATCH_COUNT;
             if(kDown & KEY_A){
-                if(watchSel == 0) { watchOpen = false; startPaintball(top, bottom); }
+                if(watchSel == 0) { watchOpen = false; watchLock = 10; startPaintball(top, bottom); }
             }
-            if(kDown & KEY_START) watchOpen = false;
+            if(kDown & KEY_START){ watchOpen = false; watchLock = 10; }
         } else {
-            if(kDown & KEY_UP)   watchOpen = true;   // raise the watch
+            if(watchLock > 0) watchLock--;
+            if((kDown & KEY_UP) && watchLock == 0) watchOpen = true;   // raise the watch
             if(kDown & KEY_START) break;
             if(kDown & KEY_SELECT) tryTalk();
         }
@@ -2085,7 +2088,6 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
 
 // paintball arena: a dedicated open map with cover walls. The player spawns
 // at the green point (bottom of the plan), bots at the red point (top).
-#define PB_MAP 7
 static void addPaintballArena(void)
 {
     // grass floor: a big open field
@@ -2137,7 +2139,6 @@ static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
     while(aptMainLoop()){
         hidScanInput();
         u32 kDown = hidKeysDown();
-        u32 held  = hidKeysHeld();
         if(kDown & KEY_START) break;          // back to the watch menu
         if(kDown & KEY_SELECT) break;
 
