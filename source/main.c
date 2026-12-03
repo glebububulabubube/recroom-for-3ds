@@ -340,8 +340,8 @@ static const char* const PLACE_NAMES[PLACE_COUNT] = {
 };
 static bool customizeOpen = false; // avatar customize menu (mirror in the dorm)
 static bool watchOpen = false;     // games menu: "watch" shown on D-Pad up
-#define WATCH_COUNT 1              // games in the watch menu
-static int watchSel = 0;           // highlighted game
+#define WATCH_PLACES PLACE_COUNT   // rooms you can jump to from the menu
+static int watchSel = 0;           // highlighted game / room
 #define PB_MAP 7                   // paintball arena map id
 
 // forward: paintball is defined later in this file
@@ -2168,8 +2168,8 @@ static void drawGameHud(C3D_RenderTarget* bottom)
     C2D_TargetClear(bottom, clrOrange);
     C2D_DrawRectSolid(0.0f, 0.0f, 0.0f, 320.0f, 240.0f, clrOrangeD);
 
-    // hide the whole HUD while the customize menu is open
-    if(!customizeOpen){
+    // hide the whole HUD while the customize menu or the games menu is open
+    if(!customizeOpen && !watchOpen){
     drawText("@", 10.0f, 5.0f, 1.0f, clrWhite, false);
     drawText(playerName[0] ? playerName : "guest", 26.0f, 5.0f, 1.0f, clrWhite, false);
 
@@ -2207,23 +2207,49 @@ static void drawGameHud(C3D_RenderTarget* bottom)
         drawText(botMsg, 160.0f, 168.0f, 0.65f, clrWhite, true);
     }
     drawText("START: back to menu", 160.0f, 220.0f, 0.8f, clrWhite, true);
-    } // !customizeOpen
+    } // !customizeOpen && !watchOpen
 
-    // games menu on the bottom screen (tapped rows; BACK button closes)
+    // games menu on the bottom screen (Rec Room home style)
     if(watchOpen){
-        C2D_DrawRectSolid(10.0f, 12.0f, 0.5f, 300.0f, 216.0f, C2D_Color32(0x20,0x20,0x2A,0xFF));
-        C2D_DrawRectSolid(16.0f, 18.0f, 0.5f, 288.0f, 204.0f, C2D_Color32(0x30,0x34,0x40,0xFF));
-        drawText("GAMES", 160.0f, 24.0f, 1.0f, clrWhite, true);
-        int i;
-        for(i = 0; i < WATCH_COUNT; i++){
-            float ry = 60.0f + i * 44.0f;
-            if(i == watchSel)
-                C2D_DrawRectSolid(30.0f, ry, 0.5f, 260.0f, 40.0f, clrOrange);
-            if(i == 0) drawText("PAINTBALL", 160.0f, ry + 10.0f, 0.9f, clrWhite, true);
+        // base: white background
+        C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 320.0f, 240.0f, C2D_Color32(0xF2, 0xF4, 0xF8, 0xFF));
+        // top orange bar with the logo and wallet
+        C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 320.0f, 34.0f, clrOrange);
+        drawText("REC ROOM", 8.0f, 4.0f, 0.9f, clrWhite, false);
+        // coin + token counts in the top bar
+        C2D_DrawCircleSolid(232.0f, 17.0f, 0.5f, 11.0f, C2D_Color32(0xFF, 0xCE, 0x2E, 0xFF));
+        drawText("60", 246.0f, 8.0f, 0.8f, clrWhite, false);
+        C2D_DrawCircleSolid(282.0f, 17.0f, 0.5f, 11.0f, C2D_Color32(0x8A, 0xE0, 0xFF, 0xFF));
+        drawText("0", 296.0f, 8.0f, 0.8f, clrWhite, false);
+        // close (X) at the top bar corner
+        C2D_DrawCircleSolid(310.0f, 17.0f, 0.5f, 12.0f, C2D_Color32(0xC4, 0x28, 0x28, 0xFF));
+        drawText("x", 310.0f, 8.0f, 1.0f, clrWhite, true);
+        // header above the card
+        drawText("Continue Playing", 12.0f, 40.0f, 0.55f, C2D_Color32(0x3A, 0x3A, 0x3A, 0xFF), false);
+        // room card
+        if(watchSel == 0){
+            C2D_DrawRectSolid(8.0f, 54.0f, 0.5f, 304.0f, 66.0f, clrOrange);
+            drawText("PAINTBALL", 160.0f, 70.0f, 1.1f, clrWhite, true);
+            drawText("Shoot the Red Team!", 160.0f, 96.0f, 0.6f, clrWhite, true);
+        } else {
+            int place = watchSel - 1;
+            C2D_DrawRectSolid(8.0f, 54.0f, 0.5f, 304.0f, 66.0f, C2D_Color32(0xDF, 0xE3, 0xE9, 0xFF));
+            drawText(PLACE_NAMES[place], 160.0f, 70.0f, 0.95f, C2D_Color32(0x20, 0x20, 0x20, 0xFF), true);
+            drawText("Tap to go", 160.0f, 96.0f, 0.55f, C2D_Color32(0x55, 0x55, 0x55, 0xFF), true);
         }
-        // BACK button
-        C2D_DrawRectSolid(30.0f, 200.0f, 0.5f, 260.0f, 28.0f, clrWhite);
-        drawText("BACK", 160.0f, 204.0f, 0.8f, clrOrange, true);
+        // left/right arrows on the card
+        drawText("<", 20.0f, 76.0f, 1.2f, clrWhite, true);
+        drawText(">", 300.0f, 76.0f, 1.2f, clrWhite, true);
+        // big PLAY button (orange)
+        C2D_DrawRectSolid(80.0f, 150.0f, 0.5f, 160.0f, 50.0f, clrOrange);
+        drawText("PLAY", 160.0f, 164.0f, 1.2f, clrWhite, true);
+        // bottom nav tabs
+        C2D_DrawRectSolid(0.0f, 218.0f, 0.5f, 320.0f, 22.0f, clrOrangeD);
+        drawText("HOME", 32.0f, 222.0f, 0.6f, clrWhite, true);
+        drawText("PEOPLE", 96.0f, 222.0f, 0.6f, clrWhite, true);
+        drawText("THIS ROOM", 162.0f, 222.0f, 0.6f, clrWhite, true);
+        drawText("CHAT", 238.0f, 222.0f, 0.6f, clrWhite, true);
+        drawText("SETTINGS", 290.0f, 222.0f, 0.55f, clrWhite, true);
     }
 
     // customize menu overlay (mirror in the dorm room)
@@ -2274,33 +2300,49 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
             if(kDown & KEY_R)      { custIdx[custSel] = (custIdx[custSel] + 1) % CUST_COLORS; saveCustom(); }
             if(kDown & KEY_START){ customizeOpen = false; }
         } else if(watchOpen){
-            // games menu on the bottom screen: rows are tapped; D-Pad/START
-            // still work as a fallback (up/down pick, A starts, START closes)
-            if(kDown & KEY_DOWN) watchSel = (watchSel + 1) % WATCH_COUNT;
-            if(kDown & KEY_UP)   watchSel = (watchSel + WATCH_COUNT - 1) % WATCH_COUNT;
+            // Rec Room-style home menu on the bottom screen:
+            //   top bar  : REC ROOM + coin/token counts
+            //   card     : Continue Playing -> pick a room (left/right arrows
+            //              or L/R), tap the card to teleport there
+            //   PLAY btn : big orange button (starts Paintball)
+            //   bottom   : nav tabs (HOME / PEOPLE / THIS ROOM / CHAT / …)
+            // Fallback input: D-Pad left/right pick a room, A enters it,
+            // START closes.
+            if(kDown & KEY_RIGHT) watchSel = (watchSel + 1) % WATCH_PLACES;
+            if(kDown & KEY_LEFT)  watchSel = (watchSel + WATCH_PLACES - 1) % WATCH_PLACES;
             if(kDown & KEY_A){
-                if(watchSel == 0) { watchOpen = false; startPaintball(top, bottom); }
+                watchOpen = false;
+                if(watchSel == 0) startPaintball(top, bottom);
+                else { int from = currentMap; currentMap = watchSel - 1; teleportToPlace(currentMap, from); initBots(); }
             }
             if(kDown & KEY_START){ watchOpen = false; }
-            // touch: tapping a game row starts it, tapping BACK closes
+            if(kDown & KEY_L) watchSel = (watchSel + WATCH_PLACES - 1) % WATCH_PLACES;
+            if(kDown & KEY_R) watchSel = (watchSel + 1) % WATCH_PLACES;
+            // touch
             if(hidKeysDown() & KEY_TOUCH){
                 touchPosition t;
                 hidTouchRead(&t);
-                bool handled = false;
-                if(t.px >= 30.0f && t.px <= 290.0f){
-                    int i;
-                    for(i = 0; i < WATCH_COUNT; i++){
-                        float ry = 60.0f + i * 44.0f;
-                        if(t.py >= ry && t.py < ry + 40.0f){
-                            if(i == 0){ watchOpen = false; startPaintball(top, bottom); }
-                            handled = true;
-                            break;
-                        }
-                    }
-                    if(!handled && t.py >= 200.0f && t.py <= 228.0f){
-                        watchOpen = false;
-                        handled = true;
-                    }
+                // room card tap: teleport to that place (top-left area)
+                if(t.px >= 8.0f && t.px <= 312.0f && t.py >= 52.0f && t.py <= 118.0f){
+                    watchOpen = false;
+                    if(watchSel == 0) startPaintball(top, bottom);
+                    else { int from = currentMap; currentMap = watchSel - 1; teleportToPlace(currentMap, from); initBots(); }
+                }
+                // left / right arrow (card sides)
+                else if(t.px >= 8.0f && t.px <= 44.0f && t.py >= 52.0f && t.py <= 118.0f){
+                    watchSel = (watchSel + WATCH_PLACES - 1) % WATCH_PLACES;
+                }
+                else if(t.px >= 276.0f && t.px <= 312.0f && t.py >= 52.0f && t.py <= 118.0f){
+                    watchSel = (watchSel + 1) % WATCH_PLACES;
+                }
+                // the big PLAY button (starts Paintball)
+                else if(t.px >= 80.0f && t.px <= 240.0f && t.py >= 150.0f && t.py <= 200.0f){
+                    watchOpen = false;
+                    startPaintball(top, bottom);
+                }
+                // Close (X) in the top bar
+                else if(t.px >= 288.0f && t.px <= 312.0f && t.py >= 6.0f && t.py <= 30.0f){
+                    watchOpen = false;
                 }
             }
         } else {
