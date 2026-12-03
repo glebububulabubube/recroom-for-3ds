@@ -315,6 +315,7 @@ static int pbBotHits = 0;         // blue team score
 // a walkable, talkable Rec Room character built from cubes
 typedef struct {
     Vec3 pos;       // feet position
+    Vec3 spawn;     // where the bot respawns after being hit (paintball)
     Vec3 target;    // patrol target
     float speed;
     float pause;    // rest timer before next target
@@ -1902,6 +1903,10 @@ static void updatePlayer(float dt)
                                 pbSplatsCol[pbSplatCount] = 0xF24A4AFF; // marker
                                 pbSplatCount++;
                             }
+                            // respawn the bot at its spawn point (brief pause)
+                            b->pos = b->spawn;
+                            b->pause = 1.0f;
+                            b->fireCd = 1.5f;
                             break;
                         }
                     }
@@ -1920,6 +1925,10 @@ static void updatePlayer(float dt)
                             pbSplatsCol[pbSplatCount] = 0xF24A4AFF;
                             pbSplatCount++;
                         }
+                        // respawn the player at the arena start (green point)
+                        cam.pos.x = 0.0f; cam.pos.z = -14.0f;
+                        cam.yaw = 0.0f; cam.pitch = 0.0f;
+                        cam.pos.y = mapEyeY(); cam.vy = 0.0f; cam.grounded = true;
                     }
                 }
                 // a bullet that reached the floor leaves a paint splat
@@ -2375,6 +2384,13 @@ static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
         if(n < MAX_BOTS){ bots[n].map = PB_MAP; strncpy(bots[n].name, "RED TM2", 15);
             bots[n].pos.x = 3.0f; bots[n].pos.z = 13.0f; bots[n].speed = 0.9f;
             bots[n].target.x = 2.0f; bots[n].target.z = 5.0f; bots[n].bound = 8.0f; n++; }
+        // remember each bot's birth point so a hit teleports it back
+        for(i = 0; i < MAX_BOTS; i++){
+            if(bots[i].map == PB_MAP){
+                bots[i].spawn = bots[i].pos;
+                bots[i].fireCd = 1.2f;
+            }
+        }
         (void)n;
     }
     // join sound: play the embedded recroomjoinroom sample once on the game channel
