@@ -3,4 +3,4 @@
 
 Recroom is now on 3DS! Have fun, draw, and meet new friends!
 
-(20261129_170748.jpg)
+![Описание первой картинки](20261129_170748.jpg)
