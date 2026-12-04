@@ -16,6 +16,7 @@ static void loadCustom(void);
 static void saveCustom(void);
 static void drawTheaterFaces(void);
 static void addPaintballArena(void);
+static void addDodgeballGym(void);
 
 #include "player_model.h"
 #include "hand_model.h"
@@ -290,6 +291,22 @@ static bool  penHeld = false;   // pen in hand
 static float penLift = 0.0f;    // pickup animation 0..1 (1 = fully raised)
 static float swordSwing = 0.0f; // theater: sword swing animation (radians)
 static bool  pbActive = false;  // paintball game is running
+static bool  dbActive = false;  // dodgeball game is running
+
+// dodgeball: balls that fly through the gym (thrown by the player or a bot)
+#define DB_MAX_BALLS 16
+typedef struct {
+    Vec3 pos;
+    Vec3 dir;
+    float life;
+    bool isPlayer;   // true = thrown by the player (red), false = bot ball (blue)
+} DBBall;
+static DBBall dbBalls[DB_MAX_BALLS];
+static int  dbBallCount = 0;
+static float dbThrowCd = 0.0f;  // throw cooldown
+static float dbHitFlash = 0.0f; // red flash when the player is hit
+static int  dbPlayerScore = 0;  // player hits on bots
+static int  dbBotScore = 0;     // bot hits on the player
 
 // paintball: shots are stored as world-space paint splats (short-lived)
 #define PB_MAX_SPLATS 40
@@ -342,6 +359,8 @@ static bool customizeOpen = false; // avatar customize menu (mirror in the dorm)
 static bool watchOpen = false;     // games menu: "watch" shown on D-Pad up
 static int  watchPage = 1;         // 1 = main grid, 2 = Continue Playing list
 #define WATCH_PLACES PLACE_COUNT   // rooms you can jump to from the menu
+#define WATCH_GAMES 2              // dodgeball + paintball (special cards first)
+#define WATCH_ENTRIES (PLACE_COUNT + WATCH_GAMES)   // cards in the list
 static int watchSel = 0;           // highlighted game / room
 #define PEOPLE_COUNT 7             // player + a few "friends" (bots)
 static int peopleSel = 0;          // highlighted account in the PEOPLE list
@@ -355,9 +374,11 @@ static const char* peopleName(int i)
     return PEOPLE_FRIENDS[i];
 }
 #define PB_MAP 7                   // paintball arena map id
+#define DB_MAP 8                   // dodgeball gym map id
 
 // forward: paintball is defined later in this file
 static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom);
+static void startDodgeball(C3D_RenderTarget* top, C3D_RenderTarget* bottom);
 static float custAnim = 0.0f;   // rotating angle of the avatar in the customize menu
 
 // mirror in the dorm room wall: x[-2.0..0.4], z~2.66 (legacy_Mirror_Dorm_Mat)
@@ -987,6 +1008,9 @@ static void buildWorldFaces(void)
     } else if(currentMap == 7){
         // paintball arena (dedicated map)
         addPaintballArena();
+    } else if(currentMap == DB_MAP){
+        // dodgeball gym (dedicated map)
+        addDodgeballGym();
     } else if(currentMap == 1){
         // big Rec Center map (Scene.glb, center_model.h)
         addCenterModelFaces();
@@ -1037,6 +1061,20 @@ static void buildWorldFaces(void)
         }
     }
 
+    // dodgeball: flying balls (red = player, blue = bot)
+    if(dbActive){
+        int db;
+        for(db = 0; db < dbBallCount; db++){
+            Vec3 p = dbBalls[db].pos;
+            float r = 0.13f;
+            Vec3 q[4] = {
+                { p.x-r, p.y-r, p.z }, { p.x+r, p.y-r, p.z },
+                { p.x+r, p.y+r, p.z }, { p.x-r, p.y+r, p.z }
+            };
+            addFace(q, dbBalls[db].isPlayer ? 0xE02020FF : 0x2E7DE8FF, 1.0f);
+        }
+    }
+
     // hands
     {
         Box h;
@@ -1072,8 +1110,9 @@ static void buildWorldFaces(void)
     // air-drawn stroke lives in the world; draw it every frame
     addStrokeFaces();
 
-    // bots live in the Rec Center, the Dudes Zone and the paintball arena
-    if(currentMap == 1 || currentMap == 3 || currentMap == PB_MAP)
+    // bots live in the Rec Center, the Dudes Zone, the paintball arena
+    // and the dodgeball gym
+    if(currentMap == 1 || currentMap == 3 || currentMap == PB_MAP || currentMap == DB_MAP)
         buildBotFaces(); // avatar triangles join the depth-sorted queue
 
     qsort(faces, faceCount, sizeof(Face), cmpFaces);
@@ -1209,6 +1248,13 @@ static void updateBots(float dt)
             if(b->target.z >  24.0f) b->target.z =  24.0f;
             if(b->target.x < -24.0f) b->target.x = -24.0f;
             if(b->target.z < -24.0f) b->target.z = -24.0f;
+            // dodgeball: keep the bots on the far half of the court
+            if(b->map == DB_MAP){
+                if(b->target.x >  18.0f) b->target.x =  18.0f;
+                if(b->target.x < -18.0f) b->target.x = -18.0f;
+                if(b->target.z <  6.0f)  b->target.z =  6.0f;   // always "up the field"
+                if(b->target.z >  19.0f) b->target.z =  19.0f;
+            }
         } else {
             float inv = b->speed * dt / dist;
             b->pos.x += dx * inv;
@@ -1513,6 +1559,13 @@ static void updateHands(void)
         tzR = pz + R[2]*(dx*1.0f) + F[2]*1.3f + U[2]*0.4f;
         rollR = 0.0f;
     } else
+    // dodgeball: the right hand is raised forward to throw
+    if(dbActive){
+        txR = px + R[0]*(dx*0.8f) + F[0]*1.2f + U[0]*0.2f;
+        tyR = py + R[1]*(dx*0.8f) + F[1]*1.2f + U[1]*0.2f;
+        tzR = pz + R[2]*(dx*0.8f) + F[2]*1.2f + U[2]*0.2f;
+        rollR = 0.0f;
+    } else
     // theater: the right hand holds the sword raised; R swings it (roll anim.)
     if(currentMap == 6){
         txR = px + R[0]*0.2f + F[0]*1.1f + U[0]*0.35f;
@@ -1557,6 +1610,9 @@ static void teleportToPlace(int place, int fromPlace)
         cam.yaw = 3.14159f; cam.pitch = 0.0f;
     } else if(place == 6){ // theater: stand in the audience, face the stage
         cam.pos.x = 0.0f; cam.pos.z = -6.0f;
+        cam.yaw = 0.0f; cam.pitch = 0.0f;
+    } else if(place == DB_MAP){ // dodgeball gym: wait at your end of the court
+        cam.pos.x = 0.0f; cam.pos.z = -10.0f;
         cam.yaw = 0.0f; cam.pitch = 0.0f;
     } else { // dorm
         cam.pos.x = 0.0f; cam.pos.z = 1.0f;
@@ -1634,6 +1690,57 @@ static void collidePlayer(void)
             }
         }
         return;   // arena has its own colliders only
+    }
+    // dodgeball gym: keep the player on the court (outside the stands)
+    if(currentMap == DB_MAP){
+        // court bounds (match addDodgeballGym: floor w=40, d=24)
+        const float wx = 20.0f, wz = 12.0f;
+        if(cam.pos.x < -wx + R) cam.pos.x = -wx + R;
+        if(cam.pos.x >  wx - R) cam.pos.x =  wx - R;
+        if(cam.pos.z < -wz + R) cam.pos.z = -wz + R;
+        if(cam.pos.z >  wz - R) cam.pos.z =  wz - R;
+        // stands are raised boxes (the player cannot step up onto them)
+        static const Prop DB_STANDS[] = {
+            // x, z, w, d, h, y, col, solid
+            { -14.0f, -18.0f, 6.0f, 2.4f, 1.4f, 0.0f, 0x6B6B72FF, true },
+            { -14.0f, -14.0f, 6.0f, 2.4f, 2.6f, 0.0f, 0x8A8A92FF, true },
+            {  14.0f, -18.0f, 6.0f, 2.4f, 1.4f, 0.0f, 0x6B6B72FF, true },
+            {  14.0f, -14.0f, 6.0f, 2.4f, 2.6f, 0.0f, 0x8A8A92FF, true },
+        };
+        int di;
+        for(di = 0; di < 4; di++){
+            const Prop* p = &DB_STANDS[di];
+            float minX = p->x - p->w*0.5f, maxX = p->x + p->w*0.5f;
+            float minZ = p->z - p->d*0.5f, maxZ = p->z + p->d*0.5f;
+            float p0y = cam.pos.y - 1.3f + 0.05f, p1y = cam.pos.y + 0.6f;
+            float topY = p->y + p->h;
+            if(topY < p0y || p->y > p1y - 0.15f) continue; // block below/above the capsule
+            float cx = fminf(fmaxf(cam.pos.x, minX), maxX);
+            float cz = fminf(fmaxf(cam.pos.z, minZ), maxZ);
+            float dx = cam.pos.x - cx, dz = cam.pos.z - cz;
+            float d2 = dx*dx + dz*dz;
+            if(d2 >= R*R) continue;
+            float d = sqrtf(d2);
+            if(d > 1e-4f){
+                cam.pos.x = cx + dx * (R/d);
+                cam.pos.z = cz + dz * (R/d);
+            } else {
+                float px = fminf(cam.pos.x - minX, maxX - cam.pos.x);
+                float pz = fminf(cam.pos.z - minZ, maxZ - cam.pos.z);
+                if(px < pz){
+                    if(cam.pos.x - minX < maxX - cam.pos.x)
+                        cam.pos.x = minX - R;
+                    else
+                        cam.pos.x = maxX + R;
+                } else {
+                    if(cam.pos.z - minZ < maxZ - cam.pos.z)
+                        cam.pos.z = minZ - R;
+                    else
+                        cam.pos.z = maxZ + R;
+                }
+            }
+        }
+        return;   // gym has its own colliders only
     }
     const ColBox* list = currentMap == 0 ? ROOM_COLLIDERS : CENTER_COLLIDERS;
     int n = currentMap == 0 ? ROOM_COLLIDER_COUNT : CENTER_COLLIDER_COUNT;
@@ -1850,7 +1957,7 @@ static void updatePlayer(float dt)
                 }
             }
             // GAMES button: raises the watch menu (bottom screen, left); not in paintball
-            if(!pbActive){
+            if(!pbActive && !dbActive){
                 float gdx = touch.px - 60.0f, gdy = touch.py - 130.0f;
                 if(gdx*gdx + gdy*gdy < 30.0f*30.0f){
                     watchOpen = !watchOpen;
@@ -1971,6 +2078,111 @@ static void updatePlayer(float dt)
                     pbBulletCount--;
                 } else {
                     bi++;
+                }
+            }
+        }
+    }
+
+    // dodgeball: player throws red balls with R, enemy bots throw blue ones.
+    if(dbActive){
+        dbThrowCd -= dt;
+        if(dbThrowCd < 0.0f) dbThrowCd = 0.0f;
+        // player throw from the hand, along the view
+        if((held & KEY_R) && dbThrowCd <= 0.0f){
+            dbThrowCd = 0.5f;
+            float cY = gRYaw, sY = gSYaw;
+            float cP = gRPitch, sP = gSPitch;
+            Vec3 F = { sY*cP, sP, cY*cP };
+            if(dbBallCount < DB_MAX_BALLS){
+                DBBall* bl = &dbBalls[dbBallCount];
+                bl->pos = handR.world;
+                bl->dir = F;
+                bl->life = 2.5f;
+                bl->isPlayer = true;   // red
+                dbBallCount++;
+            }
+        }
+        // enemy bots on this map throw blue balls at the player
+        {
+            int bi;
+            for(bi = 0; bi < MAX_BOTS; bi++){
+                Bot* b = &bots[bi];
+                if(b->map != currentMap) continue;
+                if(b->fireCd > 0.0f) b->fireCd -= dt;
+                float bx = cam.pos.x - b->pos.x;
+                float bz = cam.pos.z - b->pos.z;
+                float bd = sqrtf(bx*bx + bz*bz);
+                if(b->fireCd <= 0.0f && bd < 24.0f){
+                    b->fireCd = 1.5f + (float)(bi * 0.2f);
+                    Vec3 mv = { b->pos.x, b->pos.y + 1.2f, b->pos.z };
+                    Vec3 d2 = { cam.pos.x - mv.x, (cam.pos.y - 0.8f) - mv.y, cam.pos.z - mv.z };
+                    float dl = sqrtf(d2.x*d2.x + d2.y*d2.y + d2.z*d2.z);
+                    if(dl > 0.01f){
+                        d2.x /= dl; d2.y /= dl; d2.z /= dl;
+                        if(dbBallCount < DB_MAX_BALLS){
+                            DBBall* nb = &dbBalls[dbBallCount];
+                            nb->pos = mv;
+                            nb->dir = d2;
+                            nb->life = dl / 13.0f + 0.2f;
+                            nb->isPlayer = false;   // blue
+                            dbBallCount++;
+                        }
+                    }
+                }
+            }
+        }
+        // move balls, score hits, despawn
+        if(dbBallCount > 0){
+            dbHitFlash -= dt;
+            if(dbHitFlash < 0.0f) dbHitFlash = 0.0f;
+            int k = 0;
+            while(k < dbBallCount){
+                DBBall* bl = &dbBalls[k];
+                bl->life -= dt;
+                bl->pos.x += bl->dir.x * 14.0f * dt;
+                bl->pos.y += bl->dir.y * 14.0f * dt;
+                bl->pos.z += bl->dir.z * 14.0f * dt;
+                bool dead = bl->life <= 0.0f;
+                if(bl->pos.y <= mapFloorY() + 0.02f) dead = true;
+                // player ball: hits an enemy bot (same box as the player ray)
+                if(!dead && bl->isPlayer){
+                    int k2;
+                    for(k2 = 0; k2 < MAX_BOTS; k2++){
+                        Bot* b = &bots[k2];
+                        if(b->map != currentMap) continue;
+                        if(fabsf(bl->pos.x - b->pos.x) < 0.5f &&
+                           fabsf(bl->pos.z - b->pos.z) < 0.5f &&
+                           bl->pos.y > b->pos.y && bl->pos.y < b->pos.y + 1.7f){
+                            dead = true;
+                            dbPlayerScore++;
+                            // respawn the bot on the far half of the court
+                            b->pos.x = (float)((rand() % 20) - 10) * 0.5f;
+                            b->pos.z = 8.0f + (float)(rand() % 20) * 0.5f; // 8..18
+                            b->fireCd = 1.5f;
+                            break;
+                        }
+                    }
+                }
+                // enemy ball: hits the player capsule
+                if(!dead && !bl->isPlayer){
+                    float hx = cam.pos.x - bl->pos.x;
+                    float hy = (cam.pos.y - 1.3f + 0.65f) - bl->pos.y;
+                    float hz = cam.pos.z - bl->pos.z;
+                    if(hx*hx + hy*hy + hz*hz < 0.45f*0.45f){
+                        dead = true;
+                        dbHitFlash = 0.4f;
+                        dbBotScore++;
+                        // respawn the player on the near half
+                        cam.pos.x = 0.0f; cam.pos.z = -10.0f;
+                        cam.yaw = 0.0f; cam.pitch = 0.0f;
+                        cam.pos.y = mapEyeY(); cam.vy = 0.0f; cam.grounded = true;
+                    }
+                }
+                if(dead){
+                    dbBalls[k] = dbBalls[dbBallCount-1];
+                    dbBallCount--;
+                } else {
+                    k++;
                 }
             }
         }
@@ -2202,8 +2414,8 @@ static void drawGameHud(C3D_RenderTarget* bottom)
     drawText("Y: look left A: look right", 160.0f, 99.0f, 0.8f, clrWhite, true);
     drawText("L+R: grab   SELECT: talk", 160.0f, 125.0f, 1.0f, clrWhite, true);
     // GAMES button: tap to raise the watch menu (bottom screen, left);
-    // hidden while paintballing (there the HUD uses its own buttons)
-    if(!pbActive){
+    // hidden while paintballing or dodgeballing (those use their own HUDs)
+    if(!pbActive && !dbActive){
         C2D_DrawCircleSolid(60.0f, 130.0f, 0.5f, 30.0f, clrWhite);
         drawText("GAMES", 60.0f, 122.0f, 0.7f, clrOrange, true);
     }
@@ -2221,8 +2433,10 @@ static void drawGameHud(C3D_RenderTarget* bottom)
     }
     {
         char dbg[64];
-        snprintf(dbg, sizeof(dbg), "v13 %s  yaw:%d pitch:%d",
-                 PLACE_NAMES[currentMap],
+        // dedicated game maps have no PLACE_NAMES entry; show their own label
+        const char* pn = (currentMap == PB_MAP) ? "PAINTBALL" :
+                         (currentMap == DB_MAP) ? "DODGEBALL" : PLACE_NAMES[currentMap];
+        snprintf(dbg, sizeof(dbg), "v13 %s  yaw:%d pitch:%d", pn,
                  (int)(cam.yaw*57.2958f), (int)(cam.pitch*57.2958f));
         drawText(dbg, 160.0f, 148.0f, 0.6f, clrWhite, true);
     }
@@ -2272,11 +2486,15 @@ static void drawGameHud(C3D_RenderTarget* bottom)
             drawText("Continue Playing", 12.0f, 40.0f, 0.55f, C2D_Color32(0x3A, 0x3A, 0x3A, 0xFF), false);
             // room card
             if(watchSel == 0){
+                C2D_DrawRectSolid(8.0f, 54.0f, 0.5f, 304.0f, 66.0f, C2D_Color32(0xE0, 0x6A, 0x2E, 0xFF));
+                drawText("DODGEBALL", 160.0f, 70.0f, 1.1f, clrWhite, true);
+                drawText("Gym Court - Hit the Blue Team!", 160.0f, 96.0f, 0.55f, clrWhite, true);
+            } else if(watchSel == 1){
                 C2D_DrawRectSolid(8.0f, 54.0f, 0.5f, 304.0f, 66.0f, clrOrange);
                 drawText("PAINTBALL", 160.0f, 70.0f, 1.1f, clrWhite, true);
                 drawText("Shoot the Red Team!", 160.0f, 96.0f, 0.6f, clrWhite, true);
             } else {
-                int place = watchSel - 1;
+                int place = watchSel - WATCH_GAMES;
                 C2D_DrawRectSolid(8.0f, 54.0f, 0.5f, 304.0f, 66.0f, C2D_Color32(0xDF, 0xE3, 0xE9, 0xFF));
                 drawText(PLACE_NAMES[place], 160.0f, 70.0f, 0.95f, C2D_Color32(0x20, 0x20, 0x20, 0xFF), true);
                 drawText("Tap to go", 160.0f, 96.0f, 0.55f, C2D_Color32(0x55, 0x55, 0x55, 0xFF), true);
@@ -2426,38 +2644,42 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
                     }
                 }
             } else if(watchPage == 2){
-                // Continue Playing list (rooms + Paintball)
-                if(kDown & KEY_RIGHT) watchSel = (watchSel + 1) % WATCH_PLACES;
-                if(kDown & KEY_LEFT)  watchSel = (watchSel + WATCH_PLACES - 1) % WATCH_PLACES;
+                // Continue Playing list (games then rooms)
+                if(kDown & KEY_RIGHT) watchSel = (watchSel + 1) % WATCH_ENTRIES;
+                if(kDown & KEY_LEFT)  watchSel = (watchSel + WATCH_ENTRIES - 1) % WATCH_ENTRIES;
                 if(kDown & KEY_A){
                     watchOpen = false;
-                    if(watchSel == 0) startPaintball(top, bottom);
-                    else { int from = currentMap; currentMap = watchSel - 1; teleportToPlace(currentMap, from); initBots(); }
+                    if(watchSel == 0) startDodgeball(top, bottom);
+                    else if(watchSel == 1) startPaintball(top, bottom);
+                    else { int from = currentMap; currentMap = watchSel - WATCH_GAMES; teleportToPlace(currentMap, from); initBots(); }
                 }
                 if(kDown & KEY_START){ watchOpen = false; }
-                if(kDown & KEY_L) watchSel = (watchSel + WATCH_PLACES - 1) % WATCH_PLACES;
-                if(kDown & KEY_R) watchSel = (watchSel + 1) % WATCH_PLACES;
+                if(kDown & KEY_L) watchSel = (watchSel + WATCH_ENTRIES - 1) % WATCH_ENTRIES;
+                if(kDown & KEY_R) watchSel = (watchSel + 1) % WATCH_ENTRIES;
                 // touch
                 if(hidKeysDown() & KEY_TOUCH){
                     touchPosition t;
                     hidTouchRead(&t);
-                    // room card tap: teleport to that place (top-left area)
+                    // room card tap: start the game or teleport to that place
                     if(t.px >= 8.0f && t.px <= 312.0f && t.py >= 52.0f && t.py <= 118.0f){
                         watchOpen = false;
-                        if(watchSel == 0) startPaintball(top, bottom);
-                        else { int from = currentMap; currentMap = watchSel - 1; teleportToPlace(currentMap, from); initBots(); }
+                        if(watchSel == 0) startDodgeball(top, bottom);
+                        else if(watchSel == 1) startPaintball(top, bottom);
+                        else { int from = currentMap; currentMap = watchSel - WATCH_GAMES; teleportToPlace(currentMap, from); initBots(); }
                     }
                     // left / right arrow (card sides)
                     else if(t.px >= 8.0f && t.px <= 44.0f && t.py >= 52.0f && t.py <= 118.0f){
-                        watchSel = (watchSel + WATCH_PLACES - 1) % WATCH_PLACES;
+                        watchSel = (watchSel + WATCH_ENTRIES - 1) % WATCH_ENTRIES;
                     }
                     else if(t.px >= 276.0f && t.px <= 312.0f && t.py >= 52.0f && t.py <= 118.0f){
-                        watchSel = (watchSel + 1) % WATCH_PLACES;
+                        watchSel = (watchSel + 1) % WATCH_ENTRIES;
                     }
-                    // the big PLAY button (starts Paintball)
+                    // the big PLAY button (starts the selected game/room)
                     else if(t.px >= 80.0f && t.px <= 240.0f && t.py >= 150.0f && t.py <= 200.0f){
                         watchOpen = false;
-                        startPaintball(top, bottom);
+                        if(watchSel == 0) startDodgeball(top, bottom);
+                        else if(watchSel == 1) startPaintball(top, bottom);
+                        else { int from = currentMap; currentMap = watchSel - WATCH_GAMES; teleportToPlace(currentMap, from); initBots(); }
                     }
                     // Close (X) in the top bar
                     else if(t.px >= 288.0f && t.px <= 312.0f && t.py >= 6.0f && t.py <= 30.0f){
@@ -2555,6 +2777,35 @@ static void addPaintballArena(void)
     addSolidProp( 10.0f, 6.0f, 5.0f, 1.6f, 0.6f, 0x6B4A2BFF);
 }
 
+// dodgeball gym: a large indoor court with wooden floor, perimeter walls
+// and raised spectator stands on both long sides. The layout mirrors the
+// collider boxes in collidePlayer (DB_WALLS/DB_STANDS).
+static void addDodgeballGym(void)
+{
+    // court floor: polished wood (the gym is 40x40; the play area is 40x24)
+    addSolidProp(0.0f, 0.0f, 40.0f, 0.2f, 40.0f, 0xC08A44FF);
+    // court markings: centre line + the two boundary lines (flat strips)
+    addSolidProp(0.0f, 0.0f, 0.12f, 0.06f, 40.0f, 0xE8E4DCFF);
+    addSolidProp(0.0f, -12.0f, 36.0f, 0.08f, 0.3f, 0xFFFFFFC8);
+    addSolidProp(0.0f,  12.0f, 36.0f, 0.08f, 0.3f, 0xFFFFFFC8);
+    // perimeter walls around the whole gym
+    addSolidProp(0.0f, -20.4f, 40.4f, 4.0f, 0.8f, 0x9A9AA2FF);
+    addSolidProp(0.0f,  20.4f, 40.4f, 4.0f, 0.8f, 0x9A9AA2FF);
+    addSolidProp(-20.4f, 0.0f, 0.8f, 4.0f, 40.4f, 0x9A9AA2FF);
+    addSolidProp( 20.4f, 0.0f, 0.8f, 4.0f, 40.4f, 0x9A9AA2FF);
+    // spectator stands: stepped bleachers in the two far corners (decorative,
+    // the player stays on the court thanks to the colliders)
+    static const struct { float x, z, w, h, d; u32 col; } stands[] = {
+        { -14.0f, -14.5f, 6.0f, 1.4f, 3.0f, 0x6B6B72FF }, // left corner, two tiers
+        { -14.0f, -17.5f, 6.0f, 2.6f, 3.0f, 0x8A8A92FF },
+        {  14.0f, -14.5f, 6.0f, 1.4f, 3.0f, 0x6B6B72FF }, // right corner, two tiers
+        {  14.0f, -17.5f, 6.0f, 2.6f, 3.0f, 0x8A8A92FF },
+    };
+    int si;
+    for(si = 0; si < 4; si++)
+        addSolidProp(stands[si].x, stands[si].z, stands[si].w, stands[si].h, stands[si].d, stands[si].col);
+}
+
 // paintball game: enter from the watch menu. Dedicated arena with green
 // (player) and red (bots) spawn points, cover walls, paint splats on hit.
 static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
@@ -2629,6 +2880,85 @@ static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
         C3D_FrameEnd(0);
     }
     pbActive = false;
+    penHeld = false;
+    // back to the dorm room
+    currentMap = 0;
+    cam.pos.x = 0.0f; cam.pos.z = 1.0f;
+    cam.yaw = 3.14159f; cam.pitch = 0.0f;
+    cam.pos.y = mapEyeY(); cam.vy = 0.0f; cam.grounded = true;
+}
+
+// dodgeball game: enter from the watch menu. A school-style gym with
+// spectator stands; the player and three bots throw balls at each other.
+static void startDodgeball(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
+{
+    (void)top; (void)bottom;
+    dbActive = true;
+    dbBallCount = 0;
+    dbThrowCd = 0.0f;
+    dbHitFlash = 0.0f;
+    dbPlayerScore = 0;
+    dbBotScore = 0;
+    penHeld = false;
+    currentMap = DB_MAP;
+    // player spawn on the near half of the court
+    cam.pos.x = 0.0f; cam.pos.z = -10.0f;
+    cam.yaw = 0.0f; cam.pitch = 0.0f;
+    cam.pos.y = mapEyeY(); cam.vy = 0.0f; cam.grounded = true;
+    // enemy bots on the far half of the court
+    initBots();
+    {
+        int i;
+        for(i = 0; i < MAX_BOTS; i++) bots[i].map = 0;   // hide old bots
+        int n = 0;
+        if(n < MAX_BOTS){ bots[n].map = DB_MAP; strncpy(bots[n].name, "BLUE BALL", 15);
+            bots[n].pos.x = -3.0f; bots[n].pos.z = 8.0f; bots[n].speed = 0.9f;
+            bots[n].target.x = -1.0f; bots[n].target.z = 5.0f; bots[n].bound = 6.0f; n++; }
+        if(n < MAX_BOTS){ bots[n].map = DB_MAP; strncpy(bots[n].name, "BLUE TM2", 15);
+            bots[n].pos.x = 0.0f; bots[n].pos.z = 9.0f; bots[n].speed = 1.0f;
+            bots[n].target.x = 1.0f; bots[n].target.z = 6.0f; bots[n].bound = 6.0f; n++; }
+        if(n < MAX_BOTS){ bots[n].map = DB_MAP; strncpy(bots[n].name, "BLUE TM3", 15);
+            bots[n].pos.x = 3.0f; bots[n].pos.z = 8.0f; bots[n].speed = 0.8f;
+            bots[n].target.x = 2.0f; bots[n].target.z = 5.0f; bots[n].bound = 6.0f; n++; }
+        for(i = 0; i < MAX_BOTS; i++){
+            if(bots[i].map == DB_MAP) bots[i].fireCd = 1.2f;   // first throw soon
+        }
+        (void)n;
+    }
+    playJoinSound();
+// run the dodgeball loop until the player leaves (START or SELECT)
+    while(aptMainLoop()){
+        hidScanInput();
+        u32 kDown = hidKeysDown();
+        if(kDown & KEY_START) break;          // back to the watch menu
+        if(kDown & KEY_SELECT) break;
+
+        updatePlayer(1.0f/60.0f);
+        updateHands();
+        updateBots(1.0f/60.0f);
+        updateCameraBasis();
+        buildWorldFaces();
+
+        C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+        C2D_SceneBegin(top);
+        C2D_TargetClear(top, C2D_Color32(0x20,0x20,0x20,0xFF));
+        int i;
+        for(i = 0; i < faceCount; i++)
+            drawFaceQuad(&faces[i]);
+        // dodgeball HUD: instructions + score board (top screen corners)
+        C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 400.0f, 20.0f, C2D_Color32(0x00,0x00,0x00,0x80));
+        drawText("DODGEBALL  [R] THROW  [START] EXIT", 200.0f, 4.0f, 0.6f, clrWhite, true);
+        {
+            char sc[32];
+            snprintf(sc, sizeof(sc), "YOU %d - %d BOTS", dbPlayerScore, dbBotScore);
+            drawText(sc, 200.0f, 226.0f, 0.8f, clrWhite, true);
+        }
+        if(dbHitFlash > 0.0f)
+            C2D_DrawRectSolid(0.0f, 0.0f, 0.6f, 400.0f, 240.0f, C2D_Color32(0xF2,0x4A,0x4A,0x30));
+        drawGameHud(bottom);
+        C3D_FrameEnd(0);
+    }
+    dbActive = false;
     penHeld = false;
     // back to the dorm room
     currentMap = 0;
