@@ -364,6 +364,7 @@ static int  watchPage = 1;         // 1 = main grid, 2 = Continue Playing list
 static int watchSel = 0;           // highlighted game / room
 #define PEOPLE_COUNT 7             // player + a few "friends" (bots)
 static int peopleSel = 0;          // highlighted account in the PEOPLE list
+static int creSel = 0;             // highlighted CREATE sandbox type
 // friend accounts shown in the PEOPLE list (after the player)
 static const char* const PEOPLE_FRIENDS[PEOPLE_COUNT] = {
     "", "Emperor", "Runner", "Builder", "Blu", "Red", "PenFan"
@@ -375,10 +376,15 @@ static const char* peopleName(int i)
 }
 #define PB_MAP 7                   // paintball arena map id
 #define DB_MAP 8                   // dodgeball gym map id
+#define CRE_MAP 9                  // create/sandbox room map id
+
+// create mode: which sandbox the last CREATE choice opened (affects the floor)
+static int creStyle = 0;           // 0 empty, 1 grass, 2 wood
 
 // forward: paintball is defined later in this file
 static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom);
 static void startDodgeball(C3D_RenderTarget* top, C3D_RenderTarget* bottom);
+static void createSandbox(C3D_RenderTarget* top, C3D_RenderTarget* bottom);
 static float custAnim = 0.0f;   // rotating angle of the avatar in the customize menu
 
 // mirror in the dorm room wall: x[-2.0..0.4], z~2.66 (legacy_Mirror_Dorm_Mat)
@@ -1021,6 +1027,10 @@ static void buildWorldFaces(void)
         else if(currentMap == 4) ground = 0xD8B47EFF; // wood deck
         else if(currentMap == 5) ground = 0x6B6B72FF; // slate
         else if(currentMap == 6) ground = 0x5A2D0CFF; // theater: dark wood stage
+        else if(currentMap == CRE_MAP){
+            // create room: floor depends on the chosen sandbox style
+            ground = (creStyle == 1) ? 0x4E8A3AFF : (creStyle == 2) ? 0xC08A44FF : 0xDFE3E9FF;
+        }
         Vec3 v[4] = {
             { -35.0f, 0.0f, -35.0f }, { 35.0f, 0.0f, -35.0f },
             { 35.0f, 0.0f, 35.0f },   { -35.0f, 0.0f, 35.0f }
@@ -1614,6 +1624,9 @@ static void teleportToPlace(int place, int fromPlace)
     } else if(place == DB_MAP){ // dodgeball gym: wait at your end of the court
         cam.pos.x = 0.0f; cam.pos.z = -10.0f;
         cam.yaw = 0.0f; cam.pitch = 0.0f;
+    } else if(place == CRE_MAP){ // create room: start in the centre
+        cam.pos.x = 0.0f; cam.pos.z = 0.0f;
+        cam.yaw = 0.0f; cam.pitch = 0.0f;
     } else { // dorm
         cam.pos.x = 0.0f; cam.pos.z = 1.0f;
         cam.yaw = 3.14159f; cam.pitch = 0.0f;
@@ -1647,16 +1660,16 @@ static void collidePlayer(void)
         static const Prop PB_COVERS[] = {
             // x, z, w, d, h, y, col, solid
             // perimeter walls (match addSolidProp in addPaintballArena)
-            { 0.0f, -20.4f, 40.4f, 0.8f, 2.0f, 0.0f, 0x8A8A8AFF, true },
-            { 0.0f,  20.4f, 40.4f, 0.8f, 2.0f, 0.0f, 0x8A8A8AFF, true },
-            { -20.4f, 0.0f, 0.8f, 40.4f, 2.0f, 0.0f, 0x8A8A8AFF, true },
-            {  20.4f, 0.0f, 0.8f, 40.4f, 2.0f, 0.0f, 0x8A8A8AFF, true },
+            { 0.0f, -30.4f, 60.4f, 0.8f, 2.2f, 0.0f, 0x8A8A8AFF, true },
+            { 0.0f,  30.4f, 60.4f, 0.8f, 2.2f, 0.0f, 0x8A8A8AFF, true },
+            { -30.4f, 0.0f, 0.8f, 60.4f, 2.2f, 0.0f, 0x8A8A8AFF, true },
+            {  30.4f, 0.0f, 0.8f, 60.4f, 2.2f, 0.0f, 0x8A8A8AFF, true },
             // cover walls
-            { -8.0f, -4.0f, 6.0f, 0.6f, 1.6f, 0.0f, 0x6B4A2BFF, true },
-            {  8.0f, -4.0f, 6.0f, 0.6f, 1.6f, 0.0f, 0x6B4A2BFF, true },
+            { -8.0f, -6.0f, 6.0f, 0.6f, 1.6f, 0.0f, 0x6B4A2BFF, true },
+            {  8.0f, -6.0f, 6.0f, 0.6f, 1.6f, 0.0f, 0x6B4A2BFF, true },
             {  0.0f,  2.0f, 0.6f, 8.0f, 1.6f, 0.0f, 0x6B4A2BFF, true },
-            { -10.0f, 6.0f, 5.0f, 0.6f, 1.6f, 0.0f, 0x6B4A2BFF, true },
-            {  10.0f, 6.0f, 5.0f, 0.6f, 1.6f, 0.0f, 0x6B4A2BFF, true },
+            { -10.0f, 8.0f, 5.0f, 0.6f, 1.6f, 0.0f, 0x6B4A2BFF, true },
+            {  10.0f, 8.0f, 5.0f, 0.6f, 1.6f, 0.0f, 0x6B4A2BFF, true },
         };
         int ci;
         for(ci = 0; ci < (int)(sizeof(PB_COVERS)/sizeof(PB_COVERS[0])); ci++){
@@ -1957,7 +1970,7 @@ static void updatePlayer(float dt)
                 }
             }
             // GAMES button: raises the watch menu (bottom screen, left); not in paintball
-            if(!pbActive && !dbActive){
+            if(!pbActive && !dbActive && currentMap != CRE_MAP){
                 float gdx = touch.px - 60.0f, gdy = touch.py - 130.0f;
                 if(gdx*gdx + gdy*gdy < 30.0f*30.0f){
                     watchOpen = !watchOpen;
@@ -2414,8 +2427,8 @@ static void drawGameHud(C3D_RenderTarget* bottom)
     drawText("Y: look left A: look right", 160.0f, 99.0f, 0.8f, clrWhite, true);
     drawText("L+R: grab   SELECT: talk", 160.0f, 125.0f, 1.0f, clrWhite, true);
     // GAMES button: tap to raise the watch menu (bottom screen, left);
-    // hidden while paintballing or dodgeballing (those use their own HUDs)
-    if(!pbActive && !dbActive){
+    // hidden while paintballing, dodgeballing or creating (own HUDs)
+    if(!pbActive && !dbActive && currentMap != CRE_MAP){
         C2D_DrawCircleSolid(60.0f, 130.0f, 0.5f, 30.0f, clrWhite);
         drawText("GAMES", 60.0f, 122.0f, 0.7f, clrOrange, true);
     }
@@ -2435,7 +2448,8 @@ static void drawGameHud(C3D_RenderTarget* bottom)
         char dbg[64];
         // dedicated game maps have no PLACE_NAMES entry; show their own label
         const char* pn = (currentMap == PB_MAP) ? "PAINTBALL" :
-                         (currentMap == DB_MAP) ? "DODGEBALL" : PLACE_NAMES[currentMap];
+                         (currentMap == DB_MAP) ? "DODGEBALL" :
+                         (currentMap == CRE_MAP) ? "CREATE" : PLACE_NAMES[currentMap];
         snprintf(dbg, sizeof(dbg), "v13 %s  yaw:%d pitch:%d", pn,
                  (int)(cam.yaw*57.2958f), (int)(cam.pitch*57.2958f));
         drawText(dbg, 160.0f, 148.0f, 0.6f, clrWhite, true);
@@ -2558,6 +2572,26 @@ static void drawGameHud(C3D_RenderTarget* bottom)
                 drawText("VIEW ONLY", 160.0f, 174.0f, 0.7f, C2D_Color32(0x55, 0x55, 0x55, 0xFF), true);
             }
             drawText("BACK - list   X - close", 160.0f, 216.0f, 0.5f, C2D_Color32(0x55, 0x55, 0x55, 0xFF), true);
+        } else if(watchPage == 5){
+            // ---- CREATE: pick a sandbox room, then draw with the Maker Pen
+            drawText("CREATE", 12.0f, 40.0f, 0.6f, C2D_Color32(0x3A, 0x3A, 0x3A, 0xFF), false);
+            drawText("Pick a room to build in", 12.0f, 56.0f, 0.5f, C2D_Color32(0x66, 0x66, 0x66, 0xFF), false);
+            static const char* const CRE_BTN[3] = { "EMPTY ROOM", "GRASS FIELD", "WOOD DECK" };
+            static const u32 CRE_COL[3] = { 0xFFDFE3E9, 0xFF4E9E3E, 0xFFC08A44 };
+            static const char* const CRE_DSC[3] = {
+                "A blank room. Draw anything!",
+                "Open field. Draw with a view!",
+                "Wooden deck. Draw everywhere!"
+            };
+            int k;
+            for(k = 0; k < 3; k++){
+                float y = 78.0f + k * 44.0f;
+                C2D_DrawRectSolid(12.0f, y, 0.5f, 296.0f, 38.0f,
+                                  k == creSel ? clrOrange : CRE_COL[k]);
+                drawText(CRE_BTN[k], 160.0f, y + 5.0f, 0.75f, k == creSel ? clrWhite : C2D_Color32(0x20,0x20,0x20,0xFF), true);
+                drawText(CRE_DSC[k], 160.0f, y + 24.0f, 0.5f, k == creSel ? clrWhite : C2D_Color32(0x55,0x55,0x55,0xFF), true);
+            }
+            drawText("B: back  X: close", 160.0f, 220.0f, 0.5f, C2D_Color32(0x55, 0x55, 0x55, 0xFF), true);
         }
     }
 
@@ -2630,6 +2664,9 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
                         if(idx == 0){            // Play -> Continue Playing list
                             watchPage = 2;
                             watchSel = 0;
+                        } else if(idx == 2){     // Create -> sandbox picker
+                            watchPage = 5;
+                            creSel = 0;
                         } else if(idx == 11){    // RecCenter -> jump straight there
                             watchOpen = false;
                             int from = currentMap; currentMap = 1; teleportToPlace(currentMap, from); initBots();
@@ -2723,6 +2760,34 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
                         watchOpen = false;
                     }
                 }
+            } else if(watchPage == 5){
+                // CREATE: pick a sandbox room, then start drawing
+                if(kDown & KEY_START){ watchOpen = false; }
+                if(kDown & KEY_B){ watchPage = 1; }      // back to the grid
+                if(kDown & KEY_UP)   creSel = (creSel + 2) % 3;
+                if(kDown & KEY_DOWN) creSel = (creSel + 1) % 3;
+                if(kDown & KEY_A){
+                    watchOpen = false;
+                    creStyle = creSel;
+                    createSandbox(top, bottom);
+                }
+                if(hidKeysDown() & KEY_TOUCH){
+                    touchPosition t;
+                    hidTouchRead(&t);
+                    // the three sandbox rows
+                    if(t.px >= 12.0f && t.px <= 308.0f && t.py >= 78.0f && t.py <= 210.0f){
+                        int idx = (int)((t.py - 78.0f) / 44.0f);
+                        if(idx < 0) idx = 0; if(idx > 2) idx = 2;
+                        creSel = idx;
+                        watchOpen = false;
+                        creStyle = idx;
+                        createSandbox(top, bottom);
+                    }
+                    // X closes
+                    else if(t.px >= 288.0f && t.px <= 312.0f && t.py >= 6.0f && t.py <= 30.0f){
+                        watchOpen = false;
+                    }
+                }
             }
         } else {
             if(kDown & KEY_START) break;
@@ -2760,19 +2825,45 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
 // at the green point (bottom of the plan), bots at the red point (top).
 static void addPaintballArena(void)
 {
-    // grass floor: a big open field
-    addSolidProp(0.0f, 0.0f, 40.0f, 0.2f, 40.0f, 0x4E8A3AFF);
-    // perimeter walls (keep the player inside)
-    addSolidProp(0.0f, -20.4f, 40.4f, 2.0f, 0.8f, 0x8A8A8AFF);
-    addSolidProp(0.0f,  20.4f, 40.4f, 2.0f, 0.8f, 0x8A8A8AFF);
-    addSolidProp(-20.4f, 0.0f, 0.8f, 2.0f, 40.4f, 0x8A8A8AFF);
-    addSolidProp( 20.4f, 0.0f, 0.8f, 2.0f, 40.4f, 0x8A8A8AFF);
+    // grass floor: a big open field (60x60 so the sky and trees are visible)
+    addSolidProp(0.0f, 0.0f, 60.0f, 0.2f, 60.0f, 0x4E8A3AFF);
+    // perimeter walls (keep the player inside; low so you can see the sky)
+    addSolidProp(0.0f, -30.4f, 60.4f, 2.2f, 0.8f, 0x8A8A8AFF);
+    addSolidProp(0.0f,  30.4f, 60.4f, 2.2f, 0.8f, 0x8A8A8AFF);
+    addSolidProp(-30.4f, 0.0f, 0.8f, 2.2f, 60.4f, 0x8A8A8AFF);
+    addSolidProp( 30.4f, 0.0f, 0.8f, 2.2f, 60.4f, 0x8A8A8AFF);
     // cover walls criss-crossing the arena (like the black shapes on the plan)
-    addSolidProp(-8.0f, -4.0f, 6.0f, 1.6f, 0.6f, 0x6B4A2BFF);
-    addSolidProp( 8.0f, -4.0f, 6.0f, 1.6f, 0.6f, 0x6B4A2BFF);
+    addSolidProp(-8.0f, -6.0f, 6.0f, 1.6f, 0.6f, 0x6B4A2BFF);
+    addSolidProp( 8.0f, -6.0f, 6.0f, 1.6f, 0.6f, 0x6B4A2BFF);
     addSolidProp( 0.0f,  2.0f, 0.6f, 1.6f, 8.0f, 0x6B4A2BFF);
-    addSolidProp(-10.0f, 6.0f, 5.0f, 1.6f, 0.6f, 0x6B4A2BFF);
-    addSolidProp( 10.0f, 6.0f, 5.0f, 1.6f, 0.6f, 0x6B4A2BFF);
+    addSolidProp(-10.0f, 8.0f, 5.0f, 1.6f, 0.6f, 0x6B4A2BFF);
+    addSolidProp( 10.0f, 8.0f, 5.0f, 1.6f, 0.6f, 0x6B4A2BFF);
+    // a little nature to make it pretty: grass tufts + a few trees/bushes
+    // around the field edge (they do not block the player, just decor)
+    int i;
+    for(i = 0; i < 60; i++){
+        float x = -28.0f + (float)((hash2(211 + i*5, PB_MAP) % 4600) / 100.0f);
+        float z = -28.0f + (float)((hash2(223 + i*9, PB_MAP) % 4600) / 100.0f);
+        float r = 0.10f + (float)((hash2(233 + i*13, PB_MAP) % 8) / 100.0f);
+        addGrassTuft(x, z, r, 0x3E8E3EFF);
+    }
+    for(i = 0; i < 10; i++){
+        // trees along the outer ring (ring radius ~26-29)
+        float a = (float)(hash2(11 + i*7, PB_MAP) % 6283) / 1000.0f;
+        float rr = 26.0f + (float)(hash2(31 + i*13, PB_MAP) % 400) / 100.0f;
+        float x = cosf(a)*rr, z = sinf(a)*rr;
+        float h = 2.0f + (float)(hash2(29 + i*17, PB_MAP) % 12) / 10.0f;
+        float w = 1.5f + (float)(hash2(43 + i*19, PB_MAP) % 10) / 10.0f;
+        addBoxProp(x, z, w, w*0.8f, w, 0x2E7D32FF);   // dark leaf
+        addBoxProp(x, z, w*0.7f, w*0.55f, w*0.7f, 0x4E9E3EFF); // light leaf
+    }
+    for(i = 0; i < 12; i++){
+        float a = (float)(hash2(71 + i*5, PB_MAP) % 6283) / 1000.0f;
+        float rr = 24.0f + (float)(hash2(83 + i*11, PB_MAP) % 500) / 100.0f;
+        float x = cosf(a)*rr, z = sinf(a)*rr;
+        float s = 0.5f + (float)(hash2(97 + i*7, PB_MAP) % 8) / 10.0f;
+        addBoxProp(x, z, s, s*0.7f, s, 0x3D7A3DFF);    // bushes
+    }
 }
 
 // dodgeball gym: a large indoor court with wooden floor, perimeter walls
@@ -2780,8 +2871,11 @@ static void addPaintballArena(void)
 // collider boxes in collidePlayer (DB_WALLS/DB_STANDS).
 static void addDodgeballGym(void)
 {
-    // court floor: polished wood (the gym is 40x40; the play area is 40x24)
-    addSolidProp(0.0f, 0.0f, 40.0f, 0.2f, 40.0f, 0xC08A44FF);
+    // court floor: polished wood, reaching the perimeter walls (no gaps)
+    addSolidProp(0.0f, 0.0f, 40.4f, 0.2f, 40.4f, 0xC08A44FF);
+    // ceiling: a flat panel on top of the perimeter walls (h=4)
+    Prop ceil = { 0.0f, 0.0f, 40.4f, 40.4f, 0.2f, 4.0f, 0xDADAE0FF, false };
+    addPlaceProp(&ceil);
     // court markings: centre line + the two boundary lines (flat strips)
     addSolidProp(0.0f, 0.0f, 0.12f, 0.06f, 40.0f, 0xE8E4DCFF);
     addSolidProp(0.0f, -12.0f, 36.0f, 0.08f, 0.3f, 0xFFFFFFC8);
@@ -2860,7 +2954,8 @@ static void startPaintball(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
 
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         C2D_SceneBegin(top);
-        C2D_TargetClear(top, C2D_Color32(0x20,0x20,0x20,0xFF));
+        // open-air arena: clear the screen to sky blue
+        C2D_TargetClear(top, C2D_Color32(0x7E, 0xC8, 0xE8, 0xFF));
         int i;
         for(i = 0; i < faceCount; i++)
             drawFaceQuad(&faces[i]);
@@ -2958,6 +3053,52 @@ static void startDodgeball(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
     }
     dbActive = false;
     penHeld = false;
+    // back to the dorm room
+    currentMap = 0;
+    cam.pos.x = 0.0f; cam.pos.z = 1.0f;
+    cam.yaw = 3.14159f; cam.pitch = 0.0f;
+    cam.pos.y = mapEyeY(); cam.vy = 0.0f; cam.grounded = true;
+}
+
+// create/sandbox mode: teleport into the chosen blank room with the Maker Pen
+// already in hand, so you can draw in the air with the stick + R.
+static void createSandbox(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
+{
+    (void)top; (void)bottom;
+    currentMap = CRE_MAP;
+    cam.pos.x = 0.0f; cam.pos.z = 0.0f;
+    cam.yaw = 0.0f; cam.pitch = 0.0f;
+    cam.pos.y = mapEyeY(); cam.vy = 0.0f; cam.grounded = true;
+    penHeld = true;        // pen is already in hand
+    stroke.count = 0;      // start clean
+    playJoinSound();
+    // run the sandbox loop until the player leaves (START or SELECT)
+    while(aptMainLoop()){
+        hidScanInput();
+        u32 kDown = hidKeysDown();
+        if(kDown & KEY_START) break;          // back to the watch menu
+        if(kDown & KEY_SELECT) break;
+
+        updatePlayer(1.0f/60.0f);
+        updateHands();
+        updateBots(1.0f/60.0f);
+        updateCameraBasis();
+        buildWorldFaces();
+
+        C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+        C2D_SceneBegin(top);
+        C2D_TargetClear(top, C2D_Color32(0x20,0x20,0x20,0xFF));
+        int i;
+        for(i = 0; i < faceCount; i++)
+            drawFaceQuad(&faces[i]);
+        // sandbox HUD: short instructions (top screen)
+        C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 400.0f, 20.0f, C2D_Color32(0x00,0x00,0x00,0x80));
+        drawText("CREATE  [R]+STICK: draw line  [START] EXIT", 200.0f, 4.0f, 0.6f, clrWhite, true);
+        drawGameHud(bottom);
+        C3D_FrameEnd(0);
+    }
+    penHeld = false;
+    stroke.count = 0;
     // back to the dorm room
     currentMap = 0;
     cam.pos.x = 0.0f; cam.pos.z = 1.0f;
