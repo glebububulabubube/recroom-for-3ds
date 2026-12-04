@@ -2630,13 +2630,11 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
                         if(idx == 0){            // Play -> Continue Playing list
                             watchPage = 2;
                             watchSel = 0;
-                        } else if(idx == 4){     // People -> account list
-                            watchPage = 3;
-                            peopleSel = 0;
                         } else if(idx == 11){    // RecCenter -> jump straight there
                             watchOpen = false;
                             int from = currentMap; currentMap = 1; teleportToPlace(currentMap, from); initBots();
                         }
+                        // other tiles (incl. PEOPLE) are placeholders for now
                     }
                     // X button (top bar, right)
                     if(t.px >= 288.0f && t.px <= 312.0f && t.py >= 6.0f && t.py <= 30.0f){
