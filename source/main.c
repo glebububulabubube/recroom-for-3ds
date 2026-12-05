@@ -320,9 +320,12 @@ static SandObj sandObjs[SAND_MAX];
 static int  sandCount = 0;
 static int  sandType = 0;        // currently placed: 0 cube, 1 ball
 static int  sandCol  = 0;        // palette index
-static const u32 SAND_COLORS[6] = {
+#define SAND_COLORS_COUNT 12
+static const u32 SAND_COLORS[SAND_COLORS_COUNT] = {
     0xFF8C1AFF, 0x2E7DE8FF, 0x4E9E3EFF,
     0xE8D84CFF, 0xE02020FF, 0xA85CE8FF,
+    0xF2F2F2FF, 0x1A1A1AFF, 0x8B5A2BFF,
+    0xFF9BC0FF, 0x56CCF2FF, 0x7A6A4AFF,
 };
 
 // create mode: Maker AI - pressets that build structures out of cubes
@@ -330,8 +333,9 @@ static const u32 SAND_COLORS[6] = {
 static const char* const AI_NAMES[AI_PRESETS] = {
     "HOUSE", "TOWER", "MAZE", "BRIDGE", "CIRCLE"
 };
-static int sandPreset = 0;     // selected preset in the Maker AI panel
+static int  sandPreset = 0;     // selected preset in the Maker AI panel
 static bool sandAiOpen = false; // Maker AI panel visible
+static bool sandPlaceNow = false; // touch PLACE was pressed; place this frame
 
 static void sandAdd(float x, float y, float z, float size, u32 col)
 {
@@ -3250,40 +3254,59 @@ static void createSandbox(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
         if(kDown & KEY_START) break;          // back to the watch menu
         if(kDown & KEY_SELECT) break;
 
-        // Maker AI panel: X toggles it. While open, A builds the selected
-        // preset (wiping the sandbox) and L/R pick the structure.
-        if(kDown & KEY_X) sandAiOpen = !sandAiOpen;
-        if(sandAiOpen){
-            if(kDown & KEY_L) sandPreset = (sandPreset + AI_PRESETS - 1) % AI_PRESETS;
-            if(kDown & KEY_R) sandPreset = (sandPreset + 1) % AI_PRESETS;
-            if(kDown & KEY_A){
-                buildSandPreset(sandPreset);
-                sandAiOpen = false;
-            }
-        } else {
-            // place a block or ball: where the player looks, ~5 m ahead
-            if(kDown & KEY_A){
-                float cP = cosf(cam.pitch), sP = sinf(cam.pitch);
-                float cY = cosf(cam.yaw),   sY = sinf(cam.yaw);
-                Vec3 F = { sY*cP, sP, cY*cP };
-                if(sandCount < SAND_MAX){
-                    SandObj* o = &sandObjs[sandCount];
-                    o->pos.x = cam.pos.x + F.x * 5.0f;
-                    o->pos.y = cam.pos.y - 1.3f + 0.3f; // just above the floor
-                    o->pos.z = cam.pos.z + F.z * 5.0f;
-                    o->size  = (sandType == 0) ? 0.45f : 0.35f;
-                    o->type  = sandType;
-                    o->col   = SAND_COLORS[sandCol];
-                    sandCount++;
-                    if(sandCount >= SAND_MAX) sandCount = SAND_MAX;
+        // ---- touch input for the sandbox (buttons at the bottom screen):
+        // PLACE  TYPE  CLEAR  AI  + a 12-colour strip (tap a colour to pick).
+        if(hidKeysDown() & KEY_TOUCH){
+            touchPosition t;
+            hidTouchRead(&t);
+            float px = t.px, py = t.py;
+            // colour strip: 12 cells 16px wide starting at x=8, y=224-12
+            if(py >= 212.0f && py <= 232.0f){
+                int c = (int)((px - 8.0f) / 16.0f);
+                if(c < 0) c = 0; if(c >= SAND_COLORS_COUNT) c = SAND_COLORS_COUNT - 1;
+                sandCol = c;
+            } else if(py >= 4.0f && py <= 40.0f){
+                // top tool row: 4 fat touch buttons
+                if(px >= 8.0f   && px <  80.0f)  sandPlaceNow = true;   // place
+                else if(px >= 84.0f && px < 156.0f) sandType = (sandType + 1) % 2; // cube/ball
+                else if(px >= 160.0f && px < 232.0f){ // clear
+                    sandCount = 0;
+                    stroke.count = 0;
+                } else if(px >= 236.0f && px < 312.0f){ // maker ai
+                    sandAiOpen = !sandAiOpen;
+                }
+            } else if(sandAiOpen && px >= 10.0f && px <= 310.0f && py >= 26.0f && py <= 86.0f){
+                // Maker AI panel: tap left/right half to pick, tap centre to build
+                int col = (px < 160.0f) ? -1 : (px < 200.0f ? 0 : 1);
+                if(px >= 10.0f && px < 100.0f)
+                    sandPreset = (sandPreset + AI_PRESETS - 1) % AI_PRESETS;
+                else if(px > 220.0f && px <= 310.0f)
+                    sandPreset = (sandPreset + 1) % AI_PRESETS;
+                else {
+                    buildSandPreset(sandPreset);
+                    sandAiOpen = false;
                 }
             }
-            // switch object type (cube / ball)
-            if(kDown & KEY_L) sandType = (sandType + 1) % 2;
-            // cycle colour
-            if(kDown & KEY_Y) sandCol = (sandCol + 1) % 6;
         }
-
+        // place was requested by touching the PLACE button: put a block/ball
+        // where the player is looking, ~5 m ahead
+        if(sandPlaceNow){
+            sandPlaceNow = false;
+            float cP = cosf(cam.pitch), sP = sinf(cam.pitch);
+            float cY = cosf(cam.yaw),   sY = sinf(cam.yaw);
+            Vec3 F = { sY*cP, sP, cY*cP };
+            if(sandCount < SAND_MAX){
+                SandObj* o = &sandObjs[sandCount];
+                o->pos.x = cam.pos.x + F.x * 5.0f;
+                o->pos.y = cam.pos.y - 1.3f + 0.3f; // just above the floor
+                o->pos.z = cam.pos.z + F.z * 5.0f;
+                o->size  = (sandType == 0) ? 0.45f : 0.35f;
+                o->type  = sandType;
+                o->col   = SAND_COLORS[sandCol];
+                sandCount++;
+                if(sandCount >= SAND_MAX) sandCount = SAND_MAX;
+            }
+        }
         updatePlayer(1.0f/60.0f);
         updateHands();
         updateBots(1.0f/60.0f);
@@ -3303,21 +3326,29 @@ static void createSandbox(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
             C2D_DrawRectSolid(10.0f, 26.0f, 0.5f, 380.0f, 60.0f, C2D_Color32(0x2A,0x2A,0x2A,0xE0));
             drawText("MAKER AI", 200.0f, 32.0f, 0.8f, clrOrange, true);
             drawText(AI_NAMES[sandPreset], 200.0f, 54.0f, 1.2f, clrWhite, true);
-            drawText("L/R: pick   A: build   X: close", 200.0f, 74.0f, 0.5f, clrWhite, true);
+            drawText("tap < or >: pick   tap centre: build", 200.0f, 74.0f, 0.5f, clrWhite, true);
         } else {
-            char hint[64];
-            snprintf(hint, sizeof(hint), "CREATE  A:place %s  L:type  Y:color  R:draw  X:AI  START:exit",
-                     sandType == 0 ? "CUBE" : "BALL");
-            drawText(hint, 200.0f, 4.0f, 0.5f, clrWhite, true);
+            drawText("CREATE  bottom: tools  keep R+stick to draw", 200.0f, 4.0f, 0.5f, clrWhite, true);
         }
-        // colour swatch row on the bottom (mini HUD drawn over the game HUD)
+        // bottom tool row (touch): PLACE / TYPE / CLEAR / AI + colour strip
+        C2D_DrawRectSolid(8.0f,   6.0f, 0.5f, 68.0f, 30.0f, clrOrange);
+        drawText("PLACE", 42.0f, 12.0f, 0.55f, clrWhite, true);
+        C2D_DrawRectSolid(84.0f,  6.0f, 0.5f, 68.0f, 30.0f, clrWhite);
+        drawText(sandType == 0 ? "CUBE" : "BALL", 118.0f, 12.0f, 0.55f, clrOrange, true);
+        C2D_DrawRectSolid(160.0f, 6.0f, 0.5f, 68.0f, 30.0f, C2D_Color32(0xD0,0x30,0x30,0xFF));
+        drawText("CLEAR", 196.0f, 12.0f, 0.55f, clrWhite, true);
+        C2D_DrawRectSolid(236.0f, 6.0f, 0.5f, 72.0f, 30.0f, sandAiOpen ? clrOrange : C2D_Color32(0x3A,0x3A,0x3A,0xFF));
+        drawText("AI", 272.0f, 12.0f, 0.6f, clrWhite, true);
+        // colour strip (12 swatches, 16px each)
         {
             int c;
-            for(c = 0; c < 6; c++){
+            for(c = 0; c < SAND_COLORS_COUNT; c++){
                 u32 cc = SAND_COLORS[c];
-                C2D_DrawRectSolid(4.0f + c*16.0f, 210.0f, 0.5f, 12.0f, 12.0f, cc);
-                if(c == sandCol)
-                    C2D_DrawRectSolid(2.0f + c*16.0f, 208.0f, 0.5f, 16.0f, 16.0f, clrWhite);
+                float bx = 8.0f + c * 16.0f;
+                C2D_DrawRectSolid(bx, 224.0f, 0.5f, 14.0f, 12.0f, cc);
+                if(c == sandCol){
+                    C2D_DrawRectSolid(bx - 1.0f, 222.0f, 0.5f, 16.0f, 16.0f, clrWhite);
+                }
             }
         }
         drawGameHud(bottom);
