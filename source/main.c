@@ -3275,9 +3275,8 @@ static void createSandbox(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
                 } else if(px >= 236.0f && px < 312.0f){ // maker ai
                     sandAiOpen = !sandAiOpen;
                 }
-            } else if(sandAiOpen && px >= 10.0f && px <= 310.0f && py >= 26.0f && py <= 86.0f){
-                // Maker AI panel: tap left/right half to pick, tap centre to build
-                int col = (px < 160.0f) ? -1 : (px < 200.0f ? 0 : 1);
+            } else if(sandAiOpen && px >= 10.0f && px <= 310.0f && py >= 90.0f && py <= 150.0f){
+                // Maker AI panel (bottom screen, middle): tap left/right to pick, centre to build
                 if(px >= 10.0f && px < 100.0f)
                     sandPreset = (sandPreset + AI_PRESETS - 1) % AI_PRESETS;
                 else if(px > 220.0f && px <= 310.0f)
@@ -3319,26 +3318,28 @@ static void createSandbox(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
         int i;
         for(i = 0; i < faceCount; i++)
             drawFaceQuad(&faces[i]);
-        // sandbox HUD: instructions (top screen)
+        // top screen: just a thin instruction bar
         C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 400.0f, 20.0f, C2D_Color32(0x00,0x00,0x00,0x80));
-        if(sandAiOpen){
-            // Maker AI panel
-            C2D_DrawRectSolid(10.0f, 26.0f, 0.5f, 380.0f, 60.0f, C2D_Color32(0x2A,0x2A,0x2A,0xE0));
-            drawText("MAKER AI", 200.0f, 32.0f, 0.8f, clrOrange, true);
-            drawText(AI_NAMES[sandPreset], 200.0f, 54.0f, 1.2f, clrWhite, true);
-            drawText("tap < or >: pick   tap centre: build", 200.0f, 74.0f, 0.5f, clrWhite, true);
-        } else {
-            drawText("CREATE  bottom: tools  keep R+stick to draw", 200.0f, 4.0f, 0.5f, clrWhite, true);
-        }
-        // bottom tool row (touch): PLACE / TYPE / CLEAR / AI + colour strip
+        drawText("CREATE  tools on touch screen  R+STICK: draw", 200.0f, 4.0f, 0.5f, clrWhite, true);
+        // bottom screen: the whole sandbox UI (tools + colour strip + Maker AI)
+        C2D_SceneBegin(bottom);
+        C2D_TargetClear(bottom, clrOrangeD);
+        // top tool row (touch): PLACE / TYPE / CLEAR / AI
         C2D_DrawRectSolid(8.0f,   6.0f, 0.5f, 68.0f, 30.0f, clrOrange);
         drawText("PLACE", 42.0f, 12.0f, 0.55f, clrWhite, true);
         C2D_DrawRectSolid(84.0f,  6.0f, 0.5f, 68.0f, 30.0f, clrWhite);
         drawText(sandType == 0 ? "CUBE" : "BALL", 118.0f, 12.0f, 0.55f, clrOrange, true);
         C2D_DrawRectSolid(160.0f, 6.0f, 0.5f, 68.0f, 30.0f, C2D_Color32(0xD0,0x30,0x30,0xFF));
-        drawText("CLEAR", 196.0f, 12.0f, 0.55f, clrWhite, true);
-        C2D_DrawRectSolid(236.0f, 6.0f, 0.5f, 72.0f, 30.0f, sandAiOpen ? clrOrange : C2D_Color32(0x3A,0x3A,0x3A,0xFF));
+        drawText("CLEAR", 194.0f, 12.0f, 0.55f, clrWhite, true);
+        C2D_DrawRectSolid(236.0f, 6.0f, 0.5f, 76.0f, 30.0f, sandAiOpen ? clrOrange : C2D_Color32(0x3A,0x3A,0x3A,0xFF));
         drawText("AI", 272.0f, 12.0f, 0.6f, clrWhite, true);
+        if(sandAiOpen){
+            // Maker AI panel (middle of the touch screen)
+            C2D_DrawRectSolid(10.0f, 90.0f, 0.5f, 300.0f, 60.0f, C2D_Color32(0x2A,0x2A,0x2A,0xE0));
+            drawText("MAKER AI", 160.0f, 96.0f, 0.8f, clrOrange, true);
+            drawText(AI_NAMES[sandPreset], 160.0f, 116.0f, 1.2f, clrWhite, true);
+            drawText("tap < or >: pick   tap centre: build", 160.0f, 136.0f, 0.5f, clrWhite, true);
+        }
         // colour strip (12 swatches, 16px each)
         {
             int c;
@@ -3351,7 +3352,7 @@ static void createSandbox(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
                 }
             }
         }
-        drawGameHud(bottom);
+        drawText("START: back", 160.0f, 204.0f, 0.6f, clrWhite, true);
         C3D_FrameEnd(0);
     }
     penHeld = false;
