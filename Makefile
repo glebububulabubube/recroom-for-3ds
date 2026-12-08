@@ -39,7 +39,6 @@ INCLUDES	:=	include
 GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
 #ROMFS		:=	romfs
-#GFXBUILD	:=	$(ROMFS)/gfx
 
 APP_TITLE     	        :=	RecRoom3DS
 APP_DESCRIPTION       	:=	Rec Room sandbox for 3DS
