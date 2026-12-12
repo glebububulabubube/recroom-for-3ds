@@ -1467,10 +1467,12 @@ static void drawBot(const Bot* b)
     // (PM_PART_COUNT is a static const, not a compile-time constant in C, so
     // the array size is hard-coded like drawAvatarParts does.)
     int pOrder[4] = { 3, 1, 2, 0 };
-    // scale so the bot is the same height as the player: the player's eyes
-    // (camera) sit at floor+1.3, and the model is y 0.762..1.687, so 1.4
-    // puts the top of the head at 1.30, eye level of the player
-    const float S = 1.4f;
+    // scale so the bot floats at the player's head level: the model is
+    // y 0.762..1.687; lift it so the feet hang a bit off the floor and the
+    // eyes (model y 1.52 -> local 0.758 -> *S = 0.834) land right at the
+    // player's eye line (camera at floor+1.3): LIFT = 1.3 - 0.834 = 0.466.
+    const float S = 1.1f;
+    const float LIFT = 0.466f;    // hover: feet 0.47 above the floor
     int pi;
     for(pi = 0; pi < PM_PART_COUNT; pi++){
         int pn = pOrder[pi];
@@ -1486,15 +1488,24 @@ static void drawBot(const Bot* b)
                 // customize menu): no per-part stretching, one uniform scale
                 // only, so the proportions and textures stay intact. The
                 // model's lowest vertex is y=0.762 (hem of the outfit);
-                // subtract it so the bot stands on the floor.
+                // subtract it so the model's origin is at its feet.
                 float lx = part->data[i + vi*3 + 0];
                 float ly = part->data[i + vi*3 + 1] - 0.762f;
                 float lz = part->data[i + vi*3 + 2];
+                // fold the dangling arms (skin part 3, |x|>0.2) down along
+                // the body: squeeze X toward the torso and pull Z forward so
+                // the arms lie in front of the chest instead of crossing it.
+                // This removes the A-pose and the z-fighting "texture mess"
+                // where arms overlap the torso.
+                if(pn == 3 && fabsf(lx) > 0.2f){
+                    lx *= 0.2f;          // arm hands from |0.6| -> |0.12|, by the hip
+                    lz += 0.05f;         // slightly in front of the torso
+                }
                 lx *= S;
                 ly *= S;
                 lz *= S;
                 v[vi].x = lx*ca - lz*sa + b->pos.x;
-                v[vi].y = ly + b->pos.y;
+                v[vi].y = ly + b->pos.y + LIFT;
                 v[vi].z = lx*sa + lz*ca + b->pos.z;
             }
             // the model's winding faces outward (verified on the glb data),
@@ -1505,12 +1516,12 @@ static void drawBot(const Bot* b)
     }
 
     // guarantee visible features: two eyes + smile on the head; the face
-    // decal lives at model y 1.50..1.53, so eyes sit at (1.50-0.762)*1.4
-    // = 1.03, just below the player's eye line 1.3 (bot is a bit shorter)
+    // decal lives at model y 1.50..1.53, so local y = 0.74..0.77, scaled
+    // by 1.4 = 1.04..1.08, plus LIFT 0.24 = 1.28..1.32 (player's eye line)
     float fz = 0.160f;                      // face plane: beyond skin surface (max z=0.138)
-    addFaceFeature(-0.038f, 1.03f, 0.026f, 0.030f, fz, b, ca, sa); // left eye
-    addFaceFeature( 0.038f, 1.03f, 0.026f, 0.030f, fz, b, ca, sa); // right eye
-    addFaceFeature( 0.000f, 0.97f, 0.024f, 0.008f, fz, b, ca, sa); // smile
+    addFaceFeature(-0.038f, 1.30f, 0.026f, 0.030f, fz, b, ca, sa); // left eye
+    addFaceFeature( 0.038f, 1.30f, 0.026f, 0.030f, fz, b, ca, sa); // right eye
+    addFaceFeature( 0.000f, 1.24f, 0.024f, 0.008f, fz, b, ca, sa); // smile
 
     // paintball bots carry the paint gun, held out in front of the body
     if(b->map == PB_MAP){
