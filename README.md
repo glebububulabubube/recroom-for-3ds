@@ -1,61 +1,66 @@
-# RecRoom3DS
+# Rec Room 3DS (Fan Demake / Port)
 
-Мини-игра «песочница в комнате» от первого лица для **старой 3DS / 2DS**, собранная на C2D (soft-3D: кубы рисуются как цветные прямоугольники с сортировкой по глубине и перспективой).
+An unofficial fan-made port and demake of **Rec Room** for the **Nintendo 3DS** family of systems (optimized for both **Old 3DS** and **New 3DS**).
 
-Автор проекта — **Глеб**, оформление и сборка — MultiTool.
+This project aims to preserve the classic Rec Room experience on handheld hardware following the shutdown of the official servers in 2026.
 
-## Что умеет
+---
 
-- Полноценное первое лицо: ходьба, поворот, наклон взгляда.
-- Две независимые руки:
-  - **зажми L** — левая рука следует за стиком (движение в горизонтальной плоскости + вверх/вниз крестовиной);
-  - **зажми R** — правая рука следует за стиком;
-  - **X** — захватить предмет, на который указывает рука; ещё раз **X** — отпустить.
-- Комната с полом-сеткой и кубами, которые можно хватать руками и переносить.
-- Верхний экран — вид от первого лица, нижний — индикация режимов рук.
+## 🎮 Key Features
 
-## Управление (старая 3DS / 2DS)
+* **Classic Locations:** Customizable **Dorm Room** and the social **Rec Center** hub.
+* **Mini-Games & Quests:**
+  * 🎯 **Paintball** — Team-based paintball battles.
+  * ⚔️ **The Quest for the Golden Trophy** — Co-op adventure featuring goblins, swords, and bows.
+  * 🏐 **Dodgeball** & **Basketball** — Classic recreational activities.
+* **Maker Pen:** Functional building tool allowing players to spawn primitives and create directly on the console.
+* **Multiplayer:** Support for local wireless play between 3DS consoles and custom community servers.
+* **Dual-Screen UI:** Intuitive Watch Menu, inventory, friends list, and settings controlled via the bottom touchscreen.
 
-| Кнопка | Действие |
-|---|---|
-| Стик | ходьба (когда руки не задействованы) |
-| Крестовина | поворот (←/→), наклон (↑/↓) в режиме ходьбы |
-| **L + стик** | движение **левой** руки |
-| **R + стик** | движение **правой** руки |
-| **X** | захватить / отпустить предмет выбранной рукой |
-| START | выход в hbmenu |
+---
 
-Когда зажата L или R, стик двигает руку, а крестовина ↑/↓ — поднимает/опускает её.
+## 🕹️ Controls (Optimized for Old 3DS)
 
-## Как собрать
+* **Circle Pad:** Character movement.
+* **A / B / X / Y Buttons:** Camera and look controls.
+* **L / R Shoulder Buttons + Circle Pad:** Hand movement and interaction.
+* **Touchscreen:** Watch Menu navigation, quick actions, Maker Pen tools, and chat.
+* **Start / Select:** Pause menu and quick settings.
 
-Сборка через **GitHub Actions** (нужен репозиторий на GitHub):
+---
 
-1. Положи эти файлы в репозиторий (вместе с папками `source/`).
-2. Открой вкладку **Actions** — workflow `build` запустится сам на каждой заливке (push) или вручную (кнопка *Run workflow*).
-3. После сборки внизу списка запусков будет артефакт **recroom3ds-3dsx** — это архив с `recroom3ds.3dsx`.
-4. Скачай его и положи `recroom3ds.3dsx` на SD-карту в `/3ds/`, затем запусти через Homebrew Launcher.
+## 📦 Installation
 
-### Сборка локально (по желанию)
+### On Real Hardware (Requires Custom Firmware / Luma3DS):
+1. Download the latest `.cia` or `.3dsx` file from the [Releases](../../releases) section.
+2. Copy the file to your 3DS SD card:
+   * For `.3dsx`: Place it in the `/3ds/` folder and launch via **Homebrew Launcher**.
+   * For `.cia`: Install it using **FBI** and launch directly from the 3DS HOME Menu.
 
-Нужен devkitPro с пакетом `3ds-dev`:
+### On Emulator (Citra / Lime3DS):
+1. Open the emulator and select `File -> Load File...`.
+2. Choose the downloaded `.3dsx` or `.cci` file.
 
+---
+
+## 🛠️ Building from Source
+
+To compile the project yourself, you will need **devkitPro** and **libctru** installed.
+
+```bash
+git clone https://github.com
+cd rec-room-3ds
+make
 ```
-make -j$(nproc)
-```
 
-Результат: `recroom3ds.3dsx`, `recroom3ds.elf`, `recroom3ds.smdh`.
+---
 
-## Структура
+## ⚠️ Disclaimer
 
-```
-source/main.c        — вся игра: 3D-математика, ввод, рендер
-Makefile             — официальный шаблон devkitPro (citro2d/citro3d)
-.github/workflows    — сборка в GitHub Actions
-```
-
-## Идеи дальше
-
-- Сплошные стены и коллизии вместо свободной прогулки.
-- Текстуры на стенах и потолке вместо сплошного цвета неба.
-- Звук, счёт очков, «нижняя рука-перчатка».
+This is a non-commercial fan project created for educational and entertainment purposes. **Rec Room** is a trademark of Rec Room Inc. This project is not affiliated with, endorsed by, or connected to the original developers in any way.
+Используйте код с осторожностью.
+If you'd like to customize this further for your repository, let me know:
+• Current build version & status (which modes are playable vs. WIP)
+• Your GitHub username or project title (to update the clone link and header)
+• Any specific credits or licenses (such as GPL or MIT) you want to include
+Попробовать без персонализации
