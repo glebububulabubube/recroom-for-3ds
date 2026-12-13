@@ -476,6 +476,10 @@ static const char* const PLACE_NAMES[PLACE_COUNT] = {
 static bool customizeOpen = false; // avatar customize menu (mirror in the dorm)
 static bool watchOpen = false;     // games menu: "watch" shown on D-Pad up
 static int  watchPage = 1;         // 1 = main grid, 2 = Continue Playing list
+// Rec Room style loading overlay: after picking a place, the world renders
+// behind a brief "GOING TO ..." screen (progress bar) while input is frozen.
+static float loadT = 0.0f;         // >0 while loading; counts down to 0
+static int   loadPlace = 0;        // place we are travelling to
 #define WATCH_PLACES PLACE_COUNT   // rooms you can jump to from the menu
 #define WATCH_GAMES 2              // dodgeball + paintball (special cards first)
 #define WATCH_ENTRIES (PLACE_COUNT + WATCH_GAMES)   // cards in the list
@@ -1806,6 +1810,10 @@ static void teleportToPlace(int place, int fromPlace)
     cam.pos.y = mapEyeY(); cam.vy = 0.0f; cam.grounded = true;
     if(place != fromPlace){
         botMsg[0] = 0;
+        // Rec Room style loading screen: freeze the world and show the
+        // "GOING TO <place>" overlay for ~1.8 seconds while it "prepares".
+        loadT = 1.8f;
+        loadPlace = place;
     }
 }
 
@@ -2606,7 +2614,7 @@ static void drawGameHud(C3D_RenderTarget* bottom)
         const char* pn = (currentMap == PB_MAP) ? "PAINTBALL" :
                          (currentMap == DB_MAP) ? "DODGEBALL" :
                          (currentMap == CRE_MAP) ? "CREATE" : PLACE_NAMES[currentMap];
-        snprintf(dbg, sizeof(dbg), "v17 %s  yaw:%d pitch:%d", pn,
+        snprintf(dbg, sizeof(dbg), "v18 %s  yaw:%d pitch:%d", pn,
                  (int)(cam.yaw*57.2958f), (int)(cam.pitch*57.2958f));
         drawText(dbg, 160.0f, 148.0f, 0.6f, clrWhite, true);
     }
@@ -2776,6 +2784,52 @@ static void drawGameHud(C3D_RenderTarget* bottom)
     }
 }
 
+// Rec Room style loading overlay, drawn on the TOP screen over the frozen
+// world: right-aligned "GOING TO <place>" card with a progress bar and
+// "PREPARING", plus a bottom banner with the place name and description.
+static void drawLoadingOverlay(void)
+{
+    // name + one-line description of the place we're travelling to
+    const char* name = "DORM ROOM";
+    const char* desc = "Your personal space. Decorate it, relax and jump into games.";
+    if(loadPlace == 1){ name = "CHILL ZONE"; desc = "A cozy forest with a warm campfire and tall trees."; }
+    else if(loadPlace == 2){ name = "DUDES ZONE"; desc = "Hang out with the dudes and hear what they have to say."; }
+    else if(loadPlace == 3){ name = "PLAY ROOM"; desc = "A bright open room made for toys, fun and messing around."; }
+    else if(loadPlace == 4){ name = "REC ROOM MEMORIAL"; desc = "A quiet hall remembering Rec Room and its players."; }
+    else if(loadPlace == 5){ name = "THEATER"; desc = "Take a seat and watch the show on the big stage."; }
+    else if(loadPlace == PB_MAP){ name = "PAINTBALL"; desc = "Blue vs red! Paint the other team and win the match."; }
+    else if(loadPlace == DB_MAP){ name = "DODGEBALL"; desc = "Throw dodgeballs to knock out your friends in this gym classic!"; }
+    else if(loadPlace == CRE_MAP){ name = "CREATE"; desc = "Build whatever you imagine, block by block."; }
+
+    // progress 0..1: 1.8s total, so % goes 0 -> 100 over the wait
+    float prog = 1.0f - loadT / 1.8f;
+    if(prog < 0.0f) prog = 0.0f;
+    if(prog > 1.0f) prog = 1.0f;
+    int pct = (int)(prog * 100.0f);
+
+    // dim the world slightly so the cards stand out
+    C2D_DrawRectSolid(0.0f, 0.0f, 0.3f, 400.0f, 240.0f, C2D_Color32(0x08, 0x08, 0x08, 0x50));
+
+    // top-right status card: orange, semi-transparent
+    C2D_DrawRectSolid(252.0f, 10.0f, 0.4f, 140.0f, 64.0f, C2D_Color32(0xE0, 0x5A, 0x1E, 0xE0));
+    drawText("GOING TO", 322.0f, 14.0f, 0.55f, clrWhite, true);
+    drawText(name, 322.0f, 30.0f, 0.75f, clrWhite, true);
+    // progress bar: thin track + filled part + %
+    C2D_DrawRectSolid(258.0f, 52.0f, 0.5f, 128.0f, 6.0f, C2D_Color32(0x00, 0x00, 0x00, 0x80));
+    if(pct > 0)
+        C2D_DrawRectSolid(258.0f, 52.0f, 0.5f, 128.0f * prog, 6.0f, clrWhite);
+    {
+        char pbuf[8];
+        snprintf(pbuf, sizeof(pbuf), "%d %%", pct);
+        drawText(pbuf, 322.0f, 62.0f, 0.55f, clrWhite, true);
+    }
+
+    // bottom banner: name + description across the full width
+    C2D_DrawRectSolid(0.0f, 178.0f, 0.4f, 400.0f, 62.0f, C2D_Color32(0xE0, 0x5A, 0x1E, 0xE0));
+    drawText(name, 8.0f, 182.0f, 0.8f, clrWhite, false);
+    drawText(desc, 8.0f, 206.0f, 0.55f, clrWhite, false);
+}
+
 static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
 {
     initWorld();
@@ -2791,6 +2845,11 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
         updateCameraBasis();
         buildWorldFaces();
 
+        // loading overlay: world is drawn behind it, input is frozen
+        if(loadT > 0.0f){
+            loadT -= 1.0f/60.0f;
+            if(loadT < 0.0f) loadT = 0.0f;
+        } else {
         // customize menu input: slot switching (A/B), color (L/R), close (START)
         if(customizeOpen){
             if(kDown & KEY_A)      { custSel = (custSel + 1) % CUST_SLOTS; }
@@ -2949,6 +3008,7 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
             if(kDown & KEY_START) break;
             if(kDown & KEY_SELECT) tryTalk();
         }
+        } // end loading freeze (input)
 
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         C2D_SceneBegin(top);
@@ -2957,7 +3017,9 @@ static void gameLoop(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
         for(i = 0; i < faceCount; i++)
             drawFaceQuad(&faces[i]);
 
-        if(customizeOpen){
+        if(loadT > 0.0f){
+            drawLoadingOverlay();   // "GOING TO ..." over the frozen world
+        } else if(customizeOpen){
             // draw the live avatar, slowly rotating, over the darkened world
             custAnim += 0.04f;
             if(custAnim > 6.2832f) custAnim -= 6.2832f;
