@@ -11,10 +11,10 @@ This project aims to preserve the classic Rec Room experience on handheld hardwa
 * **Classic Locations:** Customizable **Dorm Room** and the social **Rec Center** hub.
 * **Mini-Games & Quests:**
   * 🎯 **Paintball** — Team-based paintball battles.
-  * ⚔️ **The Quest for the Golden Trophy** — Co-op adventure featuring goblins, swords, and bows.
+  * ⚔️ **The Quest for the Golden Trophy** — Co-op adventure featuring goblins, swords, and bows,wip
   * 🏐 **Dodgeball** & **Basketball** — Classic recreational activities.
 * **Maker Pen:** Functional building tool allowing players to spawn primitives and create directly on the console.
-* **Multiplayer:** Support for local wireless play between 3DS consoles and custom community servers.
+* **Multiplayer:** Support for local wireless play between 3DS consoles and custom community servers.work in progress
 * **Dual-Screen UI:** Intuitive Watch Menu, inventory, friends list, and settings controlled via the bottom touchscreen.
 
 ---
